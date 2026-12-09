@@ -1,0 +1,22 @@
+{
+    "name": "ZBase.Foundation",
+    "rootNamespace": "ZBase.Foundation",
+    "references": [
+        "ZString"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.cysharp.zstring",
+            "expression": "",
+            "define": "ZBASE_FOUNDATION_ZSTRING"
+        }
+    ],
+    "noEngineReferences": false
+}

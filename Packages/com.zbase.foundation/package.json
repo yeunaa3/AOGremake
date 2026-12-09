@@ -1,0 +1,23 @@
+{
+  "name": "com.zbase.foundation",
+  "displayName": "ZBase.Foundation",
+  "version": "1.0.7",
+  "type": "library",
+  "unity": "2022.3",
+  "dependencies": {
+    "org.nuget.system.runtime.compilerservices.unsafe": "6.0.0"
+  },
+  "scopedRegistries": [
+    {
+      "name": "package.openupm.com",
+      "url": "https://package.openupm.com",
+      "scopes": [
+        "com.cysharp.zstring",
+        "com.cysharp.unitask",
+        "org.nuget.system.runtime.compilerservices.unsafe",
+        "com.faster-games.t4"
+      ]
+    }
+  ],
+  "_fingerprint": "b62f84abecdc9a667b0fd8c804f77283cb3d8b44"
+}

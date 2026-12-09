@@ -189,7 +189,7 @@ namespace AOG.Duel
             int res = Mathf.Clamp(textureResolution, 256, 1024);
             if (_renderTexture == null)
             {
-                _renderTexture = new RenderTexture(res, res, 0, RenderTextureFormat.ARGB32)
+                _renderTexture = new RenderTexture(res, res, 16, RenderTextureFormat.ARGB32)
                 {
                     name = "LobbyCharacterPreviewRT",
                     filterMode = FilterMode.Bilinear,

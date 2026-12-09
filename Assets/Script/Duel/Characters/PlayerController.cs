@@ -218,6 +218,7 @@ namespace AOG.Duel
         }
 
         public static void ClearActiveArrows() => ActiveArrows.Clear();
+        public static void UntrackActiveArrow(Arrow projectile) => ActiveArrows.Remove(projectile);
 
         public Arrow RentArrow(Arrow customPrefab = null)
         {

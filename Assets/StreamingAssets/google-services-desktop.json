@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "221471921502",
+    "project_id": "aog-remake",
+    "storage_bucket": "aog-remake.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:221471921502:android:d71cafe3d11b160fffabcf",
+        "android_client_info": {
+          "package_name": "aog.realjcd.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBtJuLrTTkVNJZBO7BnG5o-CLN-_GhsuMg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

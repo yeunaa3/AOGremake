@@ -1,11 +1,12 @@
 using System;
+using AOG.Core.Pool;
 using UnityEngine;
 using UnityEngine.Serialization;
 
 namespace AOG.Duel
 {
     [RequireComponent(typeof(Rigidbody2D), typeof(Collider2D))]
-    public class Arrow : MonoBehaviour
+    public class Arrow : MonoBehaviour, IPoolable
     {
         [Serializable]
         private sealed class TrailSetting
@@ -108,6 +109,7 @@ namespace AOG.Duel
         private ParticleSystem activeTrail;
         private Action<Arrow> returnToPool;
         private Vector3 initialScale = Vector3.one;
+        private bool initialized;
 
         public Action<Arrow, float> OnFlightUpdate;
         public GameObject OnHitPrefab => onHitPrefab;
@@ -137,6 +139,13 @@ namespace AOG.Duel
 
         private void Awake()
         {
+            EnsureInitialized();
+        }
+
+        private void EnsureInitialized()
+        {
+            if (initialized) return;
+            initialized = true;
             initialScale = transform.localScale;
             body = GetComponent<Rigidbody2D>();
             hitbox = GetComponent<Collider2D>();
@@ -147,10 +156,13 @@ namespace AOG.Duel
                 flightEffectAnimator = flightEffectRoot.GetComponent<Animator>();
             StopFlightEffect();
             MigrateGroundEffects();
-            body.bodyType = RigidbodyType2D.Kinematic;
-            body.gravityScale = 0f;
-            body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
-            hitbox.isTrigger = true;
+            if (body != null)
+            {
+                body.bodyType = RigidbodyType2D.Kinematic;
+                body.gravityScale = 0f;
+                body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+            }
+            if (hitbox != null) hitbox.isTrigger = true;
         }
 
         private void FixedUpdate()
@@ -253,6 +265,20 @@ namespace AOG.Duel
             GameObject onHitSpawnPrefab = null,
             string customFlightAnimation = null)
         {
+            EnsureInitialized();
+            flying = false;
+            stuckInGround = false;
+            groundTime = 0f;
+            OnFlightUpdate = null;
+            timeScale = 1f;
+            transform.localScale = initialScale;
+            if (body != null)
+            {
+                body.linearVelocity = Vector2.zero;
+                body.angularVelocity = 0f;
+            }
+            if (visual != null) visual.gameObject.SetActive(true);
+
             owner = projectileOwner;
             startPoint = start;
             endPoint = targetSnapshot;
@@ -296,9 +322,6 @@ namespace AOG.Duel
             worldEffectPrefab = shotWorldEffect;
             worldEffectCreated = false;
             activeOnHitPrefab = onHitSpawnPrefab != null ? onHitSpawnPrefab : onHitPrefab;
-            if (body == null) body = GetComponent<Rigidbody2D>();
-            if (hitbox == null) hitbox = GetComponent<Collider2D>();
-            if (visual == null) visual = GetComponentInChildren<SpriteRenderer>(true);
             if (visual != null)
             {
                 if (arrowSprite != null) visual.sprite = arrowSprite;
@@ -336,7 +359,8 @@ namespace AOG.Duel
         {
             if (source == null || !source.flying) return;
 
-            if (body == null) body = GetComponent<Rigidbody2D>();
+            EnsureInitialized();
+            OnFlightUpdate = null;
             if (hitbox == null) hitbox = GetComponent<Collider2D>();
             if (visual == null) visual = GetComponentInChildren<SpriteRenderer>(true);
 
@@ -441,8 +465,15 @@ namespace AOG.Duel
             flying = true;
         }
 
+        public void OnReturnToPool()
+        {
+            ResetProjectile();
+            PlayerController.UntrackActiveArrow(this);
+        }
+
         public void ResetProjectile()
         {
+            EnsureInitialized();
             flying = false;
             stuckInGround = false;
             groundTime = 0f;
@@ -458,8 +489,19 @@ namespace AOG.Duel
             timeScale = 1f;
             worldEffectPrefab = null;
             worldEffectCreated = false;
+            activeOnHitPrefab = null;
             transform.localScale = initialScale;
             OnFlightUpdate = null;
+            if (visual != null)
+            {
+                normalColor.a = 1f;
+                visual.color = normalColor;
+            }
+            if (body != null)
+            {
+                body.linearVelocity = Vector2.zero;
+                body.angularVelocity = 0f;
+            }
             FinishTrail();
             StopFlightEffect();
             returnToPool = null;

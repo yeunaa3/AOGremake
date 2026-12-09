@@ -3,6 +3,11 @@ using UnityEngine;
 
 namespace AOG.Core.Pool
 {
+    public interface IPoolable
+    {
+        void OnReturnToPool();
+    }
+
     /// <summary>
     /// Một ngăn tủ chứa các bản sao của cùng 1 Prefab.
     /// </summary>
@@ -69,6 +74,12 @@ namespace AOG.Core.Pool
             }
 
             if (_pooledSet.Contains(obj)) return;
+
+            var poolables = obj.GetComponents<IPoolable>();
+            for (int i = 0; i < poolables.Length; i++)
+            {
+                poolables[i].OnReturnToPool();
+            }
 
             _activeSet.Remove(obj);
             if (obj.activeSelf) obj.SetActive(false);

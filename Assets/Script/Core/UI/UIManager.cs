@@ -295,7 +295,7 @@ namespace AOG.Core.UI
             var scaler = rootGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.matchWidthOrHeight = 1f;
 
             rootGo.AddComponent<GraphicRaycaster>();
             _containerManager = rootGo.AddComponent<WindowContainerManager>();

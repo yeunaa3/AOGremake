@@ -61,6 +61,9 @@ namespace AOG.Duel
         private bool _isTransitioning;
         private float _phase3StartTime;
         private bool _eventsBound;
+        private bool _playerAFailed;
+        private bool _playerBFailed;
+        private bool _playerCFailed;
 
         private RenderTexture _rtA;
         private RenderTexture _rtB;
@@ -86,6 +89,7 @@ namespace AOG.Duel
 
         public override void OnHide()
         {
+            StopAllCoroutines();
             ClearAudioSubscriptions();
             StopAllPlayback();
             ReleaseAllRenderTextures();
@@ -95,8 +99,9 @@ namespace AOG.Duel
         protected override void OnDestroy()
         {
             ClearAudioSubscriptions();
-            if (playerA != null) playerA.loopPointReached -= OnPlayerALoopPoint;
-            if (playerC != null) playerC.loopPointReached -= OnPlayerCLoopPoint;
+            UnbindVideoPlayerCallbacks(playerA, OnPlayerALoopPoint);
+            UnbindVideoPlayerCallbacks(playerB, null);
+            UnbindVideoPlayerCallbacks(playerC, OnPlayerCLoopPoint);
             ReleaseAllRenderTextures();
             base.OnDestroy();
         }
@@ -196,15 +201,62 @@ namespace AOG.Duel
             ConfigurePlayer(playerB, _rtB);
             ConfigurePlayer(playerC, _rtC);
 
-            if (playerA != null)
+            BindVideoPlayerCallbacks(playerA, OnPlayerALoopPoint);
+            BindVideoPlayerCallbacks(playerB, null);
+            BindVideoPlayerCallbacks(playerC, OnPlayerCLoopPoint);
+        }
+
+        private void BindVideoPlayerCallbacks(VideoPlayer vp, VideoPlayer.EventHandler onLoopPoint)
+        {
+            if (vp == null) return;
+            vp.errorReceived -= OnVideoPlayerError;
+            vp.errorReceived += OnVideoPlayerError;
+            if (onLoopPoint != null)
             {
-                playerA.loopPointReached -= OnPlayerALoopPoint;
-                playerA.loopPointReached += OnPlayerALoopPoint;
+                vp.loopPointReached -= onLoopPoint;
+                vp.loopPointReached += onLoopPoint;
             }
-            if (playerC != null)
+        }
+
+        private void UnbindVideoPlayerCallbacks(VideoPlayer vp, VideoPlayer.EventHandler onLoopPoint)
+        {
+            if (vp == null) return;
+            vp.errorReceived -= OnVideoPlayerError;
+            if (onLoopPoint != null)
             {
-                playerC.loopPointReached -= OnPlayerCLoopPoint;
-                playerC.loopPointReached += OnPlayerCLoopPoint;
+                vp.loopPointReached -= onLoopPoint;
+            }
+        }
+
+        private void OnVideoPlayerError(VideoPlayer source, string message)
+        {
+            Debug.LogWarning($"[StartScreen] VideoPlayer loi ({source?.name}): {message}");
+            if (source == playerA)
+            {
+                _playerAFailed = true;
+                if (_currentPhase == Phase.Video1 && !source.isPrepared && !source.isPlaying)
+                {
+                    _isTransitioning = false;
+                    SwitchToPhase2();
+                }
+            }
+            else if (source == playerB)
+            {
+                _playerBFailed = true;
+                if (_currentPhase == Phase.Video2 && !source.isPlaying)
+                {
+                    SetDisplayVisibility(showA: false, showB: true, showC: false);
+                    _isTransitioning = false;
+                }
+            }
+            else if (source == playerC)
+            {
+                _playerCFailed = true;
+                if (_currentPhase == Phase.Video3 && !source.isPlaying)
+                {
+                    _isTransitioning = false;
+                    GoToMenu();
+                }
             }
         }
 
@@ -212,8 +264,8 @@ namespace AOG.Duel
         {
             if (vp == null) return;
             vp.playOnAwake = false;
-            vp.waitForFirstFrame = false;
-            vp.skipOnDrop = false;
+            vp.waitForFirstFrame = true;
+            vp.skipOnDrop = true;
             vp.timeReference = VideoTimeReference.InternalTime;
             vp.playbackSpeed = 1f;
             vp.renderMode = VideoRenderMode.RenderTexture;
@@ -223,8 +275,12 @@ namespace AOG.Duel
 
         private void PlayPhase1()
         {
+            StopAllCoroutines();
             _currentPhase = Phase.Video1;
             _isTransitioning = false;
+            _playerAFailed = false;
+            _playerBFailed = false;
+            _playerCFailed = false;
             SetDisplayVisibility(showA: true, showB: false, showC: false);
 
             if (playerA != null && video1 != null)
@@ -246,16 +302,44 @@ namespace AOG.Duel
             StartCoroutine(PrepareAndPlayRoutine());
         }
 
+        private static IEnumerator PrepareWithTimeout(VideoPlayer vp, float timeoutSeconds, System.Func<bool> hasFailed)
+        {
+            if (vp == null || vp.isPrepared) yield break;
+            vp.Prepare();
+            float elapsed = 0f;
+            int frames = 0;
+            while (vp != null && !vp.isPrepared)
+            {
+                if (hasFailed != null && hasFailed()) yield break;
+                // Cap delta per frame so startup/shader/Firebase hitches in Editor don't prematurely time out Video 1.
+                elapsed += Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+                frames++;
+                if (elapsed >= timeoutSeconds && frames >= 10) yield break;
+                yield return null;
+            }
+        }
+
         private IEnumerator PrepareAndPlayRoutine()
         {
             if (playerA != null && video1 != null)
             {
-                if (!playerA.isPrepared)
+                yield return PrepareWithTimeout(playerA, 8f, () => _playerAFailed);
+                if (_currentPhase != Phase.Video1) yield break;
+                if (playerA == null || !playerA.isPrepared || _playerAFailed)
                 {
-                    playerA.Prepare();
-                    while (!playerA.isPrepared) yield return null;
+                    Debug.LogWarning("[StartScreen] Video1 Prepare timeout hoac loi -> chuyen sang Phase 2 (Press to start).");
+                    SwitchToPhase2();
+                    yield break;
                 }
                 playerA.Play();
+
+                // Let Video 1 render smoothly before preparing playerB/playerC decoders.
+                float warmup = 0f;
+                while (_currentPhase == Phase.Video1 && warmup < 0.5f)
+                {
+                    warmup += Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+                    yield return null;
+                }
             }
             else
             {
@@ -263,16 +347,18 @@ namespace AOG.Duel
                 yield break;
             }
 
-            if (playerB != null && video2 != null && !playerB.isPrepared)
+            if (_currentPhase != Phase.Video1) yield break;
+
+            if (playerB != null && video2 != null && !playerB.isPrepared && !_playerBFailed)
             {
-                playerB.Prepare();
-                while (!playerB.isPrepared) yield return null;
+                yield return PrepareWithTimeout(playerB, 8f, () => _playerBFailed);
             }
 
-            if (playerC != null && video3 != null && !playerC.isPrepared)
+            if (_currentPhase != Phase.Video1) yield break;
+
+            if (playerC != null && video3 != null && !playerC.isPrepared && !_playerCFailed)
             {
-                playerC.Prepare();
-                while (!playerC.isPrepared) yield return null;
+                yield return PrepareWithTimeout(playerC, 8f, () => _playerCFailed);
             }
         }
 
@@ -295,18 +381,24 @@ namespace AOG.Duel
 
         private IEnumerator PlayVideo2AndShowRoutine()
         {
-            if (!playerB.isPrepared)
+            if (playerB != null && !playerB.isPrepared && !_playerBFailed)
             {
-                playerB.Prepare();
-                while (!playerB.isPrepared) yield return null;
+                yield return PrepareWithTimeout(playerB, 8f, () => _playerBFailed);
             }
 
-            playerB.Play();
-            float timer = 0f;
-            while (playerB.frame < 1 && timer < 0.5f)
+            if (playerB != null && playerB.isPrepared && !_playerBFailed)
             {
-                timer += Time.unscaledDeltaTime;
-                yield return null;
+                playerB.Play();
+                float timer = 0f;
+                while (playerB.frame < 1 && timer < 0.5f)
+                {
+                    timer += Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+                    yield return null;
+                }
+            }
+            else
+            {
+                Debug.LogWarning("[StartScreen] Video2 Prepare timeout hoac loi -> giu Press to start cho nguoi choi cham.");
             }
 
             SetDisplayVisibility(showA: false, showB: true, showC: false);
@@ -337,17 +429,23 @@ namespace AOG.Duel
 
         private IEnumerator PlayVideo3AndShowRoutine()
         {
-            if (!playerC.isPrepared)
+            if (playerC != null && !playerC.isPrepared && !_playerCFailed)
             {
-                playerC.Prepare();
-                while (!playerC.isPrepared) yield return null;
+                yield return PrepareWithTimeout(playerC, 6f, () => _playerCFailed);
+            }
+
+            if (playerC == null || !playerC.isPrepared || _playerCFailed)
+            {
+                _isTransitioning = false;
+                GoToMenu();
+                yield break;
             }
 
             playerC.Play();
             float timer = 0f;
             while (playerC.frame < 1 && timer < 0.5f)
             {
-                timer += Time.unscaledDeltaTime;
+                timer += Mathf.Min(Time.unscaledDeltaTime, 0.1f);
                 yield return null;
             }
 

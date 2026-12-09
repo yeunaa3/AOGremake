@@ -138,6 +138,9 @@ namespace AOG.Duel
         {
             if (moveButtonRoot != null)
             {
+                moveButtonRoot.anchorMin = Vector2.zero;
+                moveButtonRoot.anchorMax = Vector2.zero;
+                moveButtonRoot.anchoredPosition = new Vector2(300f, 124f);
                 moveButtonRoot.gameObject.SetActive(!isPvp);
                 KeyInput p1Key = p1 != null ? p1.GetComponent<KeyInput>() : null;
                 TouchInput p1Touch = p1 != null ? p1.GetComponent<TouchInput>() : null;
@@ -149,7 +152,18 @@ namespace AOG.Duel
 
             if (skillBarP1Root == null) return;
             skillBarP1Root.gameObject.SetActive(true);
-            skillBarP1Root.anchoredPosition = isPvp ? new Vector2(-540f, -416f) : new Vector2(500f, -416f);
+            if (isPvp)
+            {
+                skillBarP1Root.anchorMin = Vector2.zero;
+                skillBarP1Root.anchorMax = Vector2.zero;
+                skillBarP1Root.anchoredPosition = new Vector2(420f, 124f);
+            }
+            else
+            {
+                skillBarP1Root.anchorMin = Vector2.right;
+                skillBarP1Root.anchorMax = Vector2.right;
+                skillBarP1Root.anchoredPosition = new Vector2(-460f, 124f);
+            }
 
             BindSkillBar(skillBarP1Root, p1);
 
@@ -170,7 +184,9 @@ namespace AOG.Duel
                 if (skillBarP2Root != null)
                 {
                     skillBarP2Root.gameObject.SetActive(true);
-                    skillBarP2Root.anchoredPosition = new Vector2(540f, -416f);
+                    skillBarP2Root.anchorMin = Vector2.right;
+                    skillBarP2Root.anchorMax = Vector2.right;
+                    skillBarP2Root.anchoredPosition = new Vector2(-420f, 124f);
                     BindSkillBar(skillBarP2Root, p2);
                 }
             }

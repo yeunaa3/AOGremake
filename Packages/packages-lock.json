@@ -355,25 +355,23 @@
       "hash": "af8581913344cd2496c8004a9ec02fe1613f6ebf"
     },
     "com.zbase.foundation": {
-      "version": "https://github.com/Zitga-Tech/ZBase.Foundation.git?path=/Packages/ZBase.Foundation",
+      "version": "file:com.zbase.foundation",
       "depth": 0,
-      "source": "git",
+      "source": "embedded",
       "dependencies": {
         "org.nuget.system.runtime.compilerservices.unsafe": "6.0.0"
-      },
-      "hash": "24172d30685b8cf70d4f8db2087f2bdacd482e9a"
+      }
     },
     "com.zbase.foundation.pubsub": {
-      "version": "https://github.com/Zitga-Tech/ZBase.Foundation.PubSub.git?path=/Packages/ZBase.Foundation.PubSub",
+      "version": "file:com.zbase.foundation.pubsub",
       "depth": 0,
-      "source": "git",
+      "source": "embedded",
       "dependencies": {
         "org.nuget.system.runtime.compilerservices.unsafe": "6.0.0",
         "com.cysharp.unitask": "2.3.3",
         "com.zbase.collections.pooled": "2.8.4",
         "com.zbase.foundation": "1.0.5"
-      },
-      "hash": "470e6e720ee3387f6911547b97ec861a2b97ce47"
+      }
     },
     "com.zbase.unityscreennavigator": {
       "version": "https://github.com/Zitga-Tech/ZBase.UnityScreenNavigator.git?path=/Packages/ZBase.UnityScreenNavigator",
