@@ -5,7 +5,8 @@ namespace AOG.Duel
     public enum GameMode
     {
         PVE = 0,
-        PVP = 1
+        PVP = 1,
+        Tutorial = 2
     }
 
     public enum P2LoadoutMode
@@ -41,5 +42,6 @@ namespace AOG.Duel
         }
 
         public static bool IsPVP => CurrentMode == GameMode.PVP;
+        public static bool IsTutorial => CurrentMode == GameMode.Tutorial;
     }
 }

@@ -1,3 +1,4 @@
+using AOG.Core.Pool;
 using UnityEngine;
 
 namespace AOG.Duel
@@ -42,7 +43,7 @@ namespace AOG.Duel
                 {
                     if (state.activeSummons[i] != null)
                     {
-                        if (SummonPool.Instance != null) SummonPool.Instance.Return(state.activeSummons[i]);
+                        if (PoolManager.HasInstance) PoolManager.Instance.Return(state.activeSummons[i]);
                         else Destroy(state.activeSummons[i]);
                     }
                 }
@@ -73,8 +74,8 @@ namespace AOG.Duel
             SkillAudioManager.PlayMine();
             float spawnH = usePrefabSettings ? 4.5f : dropHeight;
             Vector3 targetPos = (player.Enemy != null ? player.Enemy.transform.position : player.transform.position) + Vector3.up * spawnH;
-            GameObject trapObj = SummonPool.Instance != null
-                ? SummonPool.Instance.Spawn(trapPrefab, targetPos, Quaternion.identity)
+            GameObject trapObj = PoolManager.Instance != null
+                ? PoolManager.Instance.Rent(trapPrefab, targetPos, Quaternion.identity)
                 : Object.Instantiate(trapPrefab, targetPos, Quaternion.identity);
             TrapObject trap = trapObj.GetComponent<TrapObject>();
             if (trap != null)

@@ -1,7 +1,10 @@
+using System.Collections.Generic;
+using AOG.Core.PubSub;
+using AOG.Core.UI;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.SceneManagement;
+using ZBase.Foundation.PubSub;
 
 namespace AOG.Duel
 {
@@ -14,27 +17,74 @@ namespace AOG.Duel
         [SerializeField] private TMP_Text resultText;
         [SerializeField] private PlayerController localPlayer;
 
+        private readonly List<ISubscription> subscriptions = new();
+        private GameState currentState = GameState.Waiting;
+        private bool suppressLegacyCountdown;
+        private bool suppressLegacyTimer;
+        private bool suppressLegacyResult;
+
         private void OnEnable()
         {
-            if (matchManager == null) return;
-            matchManager.StateChanged += HandleStateChanged;
-            matchManager.CountdownChanged += HandleCountdownChanged;
-            matchManager.MatchTimeChanged += HandleTimeChanged;
-            matchManager.MatchFinished += HandleMatchFinished;
+            var gameSub = WorldMessenger.Subscriber.Scope<GameplayScope>();
+            subscriptions.Add(gameSub.Subscribe<MatchStateChangedMessage>(msg => HandleStateChanged(msg.State)));
+            subscriptions.Add(gameSub.Subscribe<MatchCountdownChangedMessage>(msg => HandleCountdownChanged(msg.Remaining)));
+            subscriptions.Add(gameSub.Subscribe<MatchTimeChangedMessage>(msg => HandleTimeChanged(msg.Remaining)));
+            subscriptions.Add(gameSub.Subscribe<MatchFinishedMessage>(msg => HandleMatchFinished(msg.Winner)));
             if (resultPanel != null) resultPanel.SetActive(false);
+            RefreshLegacyUiSuppression();
+        }
+
+        private void Start()
+        {
+            RefreshLegacyUiSuppression();
         }
 
         private void OnDisable()
         {
-            if (matchManager == null) return;
-            matchManager.StateChanged -= HandleStateChanged;
-            matchManager.CountdownChanged -= HandleCountdownChanged;
-            matchManager.MatchTimeChanged -= HandleTimeChanged;
-            matchManager.MatchFinished -= HandleMatchFinished;
+            for (int i = 0; i < subscriptions.Count; i++) subscriptions[i]?.Dispose();
+            subscriptions.Clear();
+        }
+
+        /// <summary>
+        /// Nếu Scene đã có UI sprite mới (CountdownDisplayUI, MatchTimerDisplayUI, MatchEndPresentationUI),
+        /// tự động tắt các Text/Panel TMP cũ của GameUI để tránh bị hiển thị 2 lần chồng lên nhau.
+        /// </summary>
+        private void RefreshLegacyUiSuppression()
+        {
+            if (!suppressLegacyCountdown && FindFirstObjectByType<CountdownDisplayUI>(FindObjectsInactive.Include) != null)
+            {
+                suppressLegacyCountdown = true;
+            }
+            if (suppressLegacyCountdown && countdownText != null && countdownText.gameObject.activeSelf)
+            {
+                countdownText.gameObject.SetActive(false);
+            }
+
+            if (!suppressLegacyTimer && FindFirstObjectByType<MatchTimerDisplayUI>(FindObjectsInactive.Include) != null)
+            {
+                suppressLegacyTimer = true;
+            }
+            if (suppressLegacyTimer && timerText != null && timerText.gameObject.activeSelf)
+            {
+                timerText.gameObject.SetActive(false);
+            }
+
+            if (!suppressLegacyResult && FindFirstObjectByType<MatchEndPresentationUI>(FindObjectsInactive.Include) != null)
+            {
+                suppressLegacyResult = true;
+            }
+            if (suppressLegacyResult && resultPanel != null && resultPanel.activeSelf)
+            {
+                resultPanel.SetActive(false);
+            }
         }
 
         private void HandleStateChanged(GameState state)
         {
+            currentState = state;
+            RefreshLegacyUiSuppression();
+            if (suppressLegacyCountdown) return;
+
             if (countdownText != null)
             {
                 countdownText.gameObject.SetActive(state == GameState.Countdown);
@@ -43,18 +93,26 @@ namespace AOG.Duel
 
         private void HandleCountdownChanged(float remaining)
         {
+            RefreshLegacyUiSuppression();
+            if (suppressLegacyCountdown) return;
+
             if (countdownText != null) countdownText.text = Mathf.CeilToInt(remaining).ToString();
         }
 
         private void HandleTimeChanged(float remaining)
         {
-            if (timerText == null) return;
+            RefreshLegacyUiSuppression();
+            if (suppressLegacyTimer || timerText == null) return;
+
             int seconds = Mathf.CeilToInt(remaining);
             timerText.text = $"{seconds / 60:00}:{seconds % 60:00}";
         }
 
         private void HandleMatchFinished(PlayerController winner)
         {
+            RefreshLegacyUiSuppression();
+            if (suppressLegacyResult) return;
+
             if (resultPanel != null) resultPanel.SetActive(true);
             if (resultText == null) return;
 
@@ -65,15 +123,30 @@ namespace AOG.Duel
 
         private void Update()
         {
-            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            if (Keyboard.current == null || !Keyboard.current.escapeKey.wasPressedThisFrame) return;
+
+            if (UIManager.HasInstance && (UIManager.Instance.IsAnyModalOpen || UIManager.Instance.WasClosedThisFrame))
+            {
+                return;
+            }
+
+            if (currentState == GameState.Finished)
             {
                 ReturnToMenu();
+            }
+            else
+            {
+                WorldMessenger.Publisher.Scope<UIScope>()
+                    .Publish(new ShowModalMessage(PauseHudButton.SettingsModalResourceKey, true), logger: WorldMessenger.QuietLogger);
             }
         }
 
         public void ReturnToMenu()
         {
-            SceneManager.LoadScene("Menu");
+            StageController stage = StageController.HasInstance
+                ? StageController.Instance
+                : StageController.EnsureRuntimeInstance(bootStartScreen: false);
+            stage.ReturnToMenu();
         }
     }
 }

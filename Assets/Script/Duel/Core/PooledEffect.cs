@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using AOG.Core.Pool;
 using UnityEngine;
 
 namespace AOG.Duel
@@ -96,6 +97,10 @@ namespace AOG.Duel
             if (onReturnToPool != null)
             {
                 onReturnToPool.Invoke(gameObject);
+            }
+            else if (PoolManager.HasInstance)
+            {
+                PoolManager.Instance.Return(gameObject);
             }
             else
             {

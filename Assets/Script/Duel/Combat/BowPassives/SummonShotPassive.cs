@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using AOG.Core.Pool;
 using UnityEngine;
 
 namespace AOG.Duel
@@ -40,14 +41,13 @@ namespace AOG.Duel
 
         public GameObject GetPrefabForCurrentScene()
         {
-            string sceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
-            if (sceneName.IndexOf("Map2", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                sceneName.IndexOf("Devil", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                sceneName.IndexOf("Hell", System.StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                if (prefabMap2 != null) return prefabMap2;
-            }
+            bool isMap2 = StageController.HasInstance
+                ? StageController.Instance.CurrentMapIndex == 2
+                : (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name.IndexOf("Map2", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   UnityEngine.SceneManagement.SceneManager.GetActiveScene().name.IndexOf("Devil", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   UnityEngine.SceneManagement.SceneManager.GetActiveScene().name.IndexOf("Hell", System.StringComparison.OrdinalIgnoreCase) >= 0);
 
+            if (isMap2 && prefabMap2 != null) return prefabMap2;
             return prefabMap1 != null ? prefabMap1 : prefabMap2;
         }
 
@@ -81,7 +81,7 @@ namespace AOG.Duel
                 {
                     if (state.activeSummons[i] != null)
                     {
-                        if (SummonPool.Instance != null) SummonPool.Instance.Return(state.activeSummons[i]);
+                        if (PoolManager.HasInstance) PoolManager.Instance.Return(state.activeSummons[i]);
                         else Destroy(state.activeSummons[i]);
                     }
                 }
@@ -134,8 +134,8 @@ namespace AOG.Duel
                 float x = spawnXList[i];
                 Vector3 spawnPos = new Vector3(x, basePos.y + spawnOffset.y, 0f);
 
-                GameObject obj = SummonPool.Instance != null
-                    ? SummonPool.Instance.Spawn(targetPrefab, spawnPos, Quaternion.identity)
+                GameObject obj = PoolManager.Instance != null
+                    ? PoolManager.Instance.Rent(targetPrefab, spawnPos, Quaternion.identity)
                     : Object.Instantiate(targetPrefab, spawnPos, Quaternion.identity);
 
                 if (obj != null)

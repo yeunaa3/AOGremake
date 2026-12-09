@@ -1,13 +1,10 @@
 using System.Collections;
-
+using AOG.Core.PubSub;
+using AOG.Core.UI;
 using TMPro;
-
 using UnityEngine;
-
 using UnityEngine.InputSystem;
-
-using UnityEngine.SceneManagement;
-
+using ZBase.Foundation.PubSub;
 using UnityEngine.UI;
 
 
@@ -81,9 +78,7 @@ namespace AOG.Duel
 
 
         private GameObject dimOverlayObj;
-
-        private Canvas targetCanvas;
-
+        private Transform hudRoot;
         private RectTransform resultContainer;
 
         private TMP_Text titleText;
@@ -96,40 +91,66 @@ namespace AOG.Duel
 
         private float finishTime;
 
+        private ISubscription matchFinishedSub;
 
+
+
+        public void BindMatch(GameManager gm, Transform targetHudRoot)
+        {
+            matchManager = gm;
+            hudRoot = targetHudRoot;
+            if (hudRoot != null)
+            {
+                Transform existing = hudRoot.Find("MatchEndResultUI");
+                if (existing != null)
+                {
+                    resultContainer = existing.GetComponent<RectTransform>();
+                    existing.gameObject.SetActive(false);
+                }
+            }
+        }
+
+        public void ResetPresentation()
+        {
+            StopAllCoroutines();
+            isFinished = false;
+            canExit = false;
+            if (dimOverlayObj != null)
+            {
+                Destroy(dimOverlayObj);
+                dimOverlayObj = null;
+            }
+            if (resultContainer != null)
+            {
+                resultContainer.gameObject.SetActive(false);
+            }
+        }
 
         private void Awake()
-
         {
-
             if (matchManager == null)
-
             {
-
                 matchManager = GetComponent<GameManager>() ?? FindFirstObjectByType<GameManager>();
-
             }
 
-
-
-            Canvas canvas = FindFirstObjectByType<Canvas>();
-
-            if (canvas != null)
-
+            Transform root = hudRoot != null ? hudRoot : UIManager.FindActiveHudRoot();
+            if (root != null)
             {
-
-                Transform existing = canvas.transform.Find("MatchEndResultUI");
-
+                Transform existing = root.Find("MatchEndResultUI");
                 if (existing != null)
-
                 {
-
                     existing.gameObject.SetActive(false);
-
                 }
-
             }
+        }
 
+        private void OnDestroy()
+        {
+            if (dimOverlayObj != null)
+            {
+                Destroy(dimOverlayObj);
+                dimOverlayObj = null;
+            }
         }
 
 
@@ -138,15 +159,9 @@ namespace AOG.Duel
 
         {
 
-            if (matchManager != null)
+            matchFinishedSub?.Dispose();
 
-            {
-
-                matchManager.MatchFinished -= HandleMatchFinished;
-
-                matchManager.MatchFinished += HandleMatchFinished;
-
-            }
+            matchFinishedSub = WorldMessenger.Subscriber.Scope<GameplayScope>().Subscribe<MatchFinishedMessage>(HandleMatchFinished);
 
         }
 
@@ -156,19 +171,15 @@ namespace AOG.Duel
 
         {
 
-            if (matchManager != null)
+            matchFinishedSub?.Dispose();
 
-            {
-
-                matchManager.MatchFinished -= HandleMatchFinished;
-
-            }
+            matchFinishedSub = null;
 
         }
 
 
 
-        private void HandleMatchFinished(PlayerController winner)
+        private void HandleMatchFinished(MatchFinishedMessage msg)
 
         {
 
@@ -178,11 +189,11 @@ namespace AOG.Duel
 
             finishTime = Time.time;
 
+            PlayerController winner = msg.Winner;
 
+            PlayerController p1 = msg.PlayerOne != null ? msg.PlayerOne : (matchManager != null ? matchManager.PlayerOne : null);
 
-            PlayerController p1 = matchManager != null ? matchManager.PlayerOne : null;
-
-            PlayerController p2 = matchManager != null ? matchManager.PlayerTwo : null;
+            PlayerController p2 = msg.PlayerTwo != null ? msg.PlayerTwo : (matchManager != null ? matchManager.PlayerTwo : null);
 
 
 
@@ -264,14 +275,14 @@ namespace AOG.Duel
                 if (tContainer != null) tContainer.gameObject.SetActive(false);
             }
 
-            // Ẩn toàn bộ UI trên Canvas (Thanh Skill, Nút di chuyển, HealthBars, Countdown, Timer...)
+            // Ẩn toàn bộ UI trên HUD (Thanh Skill, Nút di chuyển, HealthBars, Countdown, Timer...)
             // Chỉ giữ lại MatchEndResultUI
-            Canvas canvas = FindFirstObjectByType<Canvas>();
-            if (canvas != null)
+            Transform root = hudRoot != null ? hudRoot : UIManager.FindActiveHudRoot();
+            if (root != null)
             {
-                for (int i = 0; i < canvas.transform.childCount; i++)
+                for (int i = 0; i < root.childCount; i++)
                 {
-                    Transform child = canvas.transform.GetChild(i);
+                    Transform child = root.GetChild(i);
                     if (child.name != "MatchEndResultUI" && child.name != "MatchEndDimOverlay")
                     {
                         child.gameObject.SetActive(false);
@@ -472,38 +483,22 @@ namespace AOG.Duel
 
 
         private void BuildResultUI(PlayerController winner, PlayerController p1)
-
         {
+            Transform root = hudRoot != null ? hudRoot : UIManager.FindActiveHudRoot();
+            if (root == null) return;
 
-            targetCanvas = FindFirstObjectByType<Canvas>();
-
-            if (targetCanvas == null) return;
-
-
-
-            Transform existing = targetCanvas.transform.Find("MatchEndResultUI");
-
+            Transform existing = root.Find("MatchEndResultUI");
             if (existing != null)
-
             {
-
                 resultContainer = existing.GetComponent<RectTransform>();
-
                 resultContainer.gameObject.SetActive(true);
-
                 titleText = existing.Find("TitleText")?.GetComponent<TextMeshProUGUI>();
-
                 promptText = existing.Find("PromptText")?.GetComponent<TextMeshProUGUI>();
-
             }
-
             else
-
             {
-
                 GameObject container = new GameObject("MatchEndResultUI", typeof(RectTransform));
-
-                container.transform.SetParent(targetCanvas.transform, false);
+                container.transform.SetParent(root, false);
 
                 resultContainer = container.GetComponent<RectTransform>();
 
@@ -677,7 +672,10 @@ namespace AOG.Duel
 
                 ButtonAudioManager.PlayClick();
 
-                SceneManager.LoadScene("Menu");
+                StageController stage = StageController.HasInstance
+                    ? StageController.Instance
+                    : StageController.EnsureRuntimeInstance(bootStartScreen: false);
+                stage.ReturnToMenu();
 
             }
 

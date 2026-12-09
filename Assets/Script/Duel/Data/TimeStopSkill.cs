@@ -1,4 +1,5 @@
 using System.Collections;
+using AOG.Core.Pool;
 using UnityEngine;
 
 namespace AOG.Duel
@@ -23,7 +24,10 @@ namespace AOG.Duel
 
             if (vfxPrefab != null)
             {
-                Instantiate(vfxPrefab, context.Caster.transform.position, Quaternion.identity, context.Caster.transform);
+                if (PoolManager.Instance != null)
+                    PoolManager.Instance.Rent(vfxPrefab, context.Caster.transform.position, Quaternion.identity, context.Caster.transform);
+                else
+                    Instantiate(vfxPrefab, context.Caster.transform.position, Quaternion.identity, context.Caster.transform);
             }
 
             context.Caster.StartCoroutine(RoutineTimeStop(context.Caster, timeSlowDuration, slowMultiplier));
@@ -36,14 +40,11 @@ namespace AOG.Duel
             {
                 if (caster == null || !caster.Alive) yield break;
 
-                if (caster.Pool != null)
+                foreach (Arrow arrow in PlayerController.AllActiveArrows)
                 {
-                    foreach (Arrow arrow in caster.Pool.ActiveArrows)
+                    if (arrow != null && arrow.Owner == caster && arrow.IsFlying && !arrow.IsStuckInGround)
                     {
-                        if (arrow != null && arrow.Owner == caster && arrow.IsFlying && !arrow.IsStuckInGround)
-                        {
-                            arrow.TimeScale = speedMult;
-                        }
+                        arrow.TimeScale = speedMult;
                     }
                 }
 
@@ -51,9 +52,9 @@ namespace AOG.Duel
                 elapsed += Time.deltaTime;
             }
 
-            if (caster != null && caster.Pool != null)
+            if (caster != null)
             {
-                foreach (Arrow arrow in caster.Pool.ActiveArrows)
+                foreach (Arrow arrow in PlayerController.AllActiveArrows)
                 {
                     if (arrow != null && arrow.Owner == caster)
                     {

@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using AOG.Core.Pool;
 using UnityEngine;
 
 namespace AOG.Duel
@@ -245,9 +246,9 @@ namespace AOG.Duel
         public void Despawn()
         {
             StopAllCoroutines();
-            if (SummonPool.Instance != null)
+            if (PoolManager.HasInstance)
             {
-                SummonPool.Instance.Return(gameObject);
+                PoolManager.Instance.Return(gameObject);
             }
             else
             {

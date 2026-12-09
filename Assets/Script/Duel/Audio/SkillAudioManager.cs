@@ -12,7 +12,20 @@ namespace AOG.Duel
     [AddComponentMenu("AOG/Audio/Skill Audio Manager")]
     public sealed class SkillAudioManager : MonoBehaviour
     {
-        public static SkillAudioManager Instance { get; private set; }
+        private static SkillAudioManager _instance;
+        private static bool _isQuitting;
+
+        public static SkillAudioManager Instance
+        {
+            get
+            {
+                if (_isQuitting || !Application.isPlaying) return null;
+                if (_instance == null) EnsureInstance();
+                return _instance;
+            }
+        }
+
+        public static bool HasInstance => _instance != null && !_isQuitting;
 
         [Header("1. Đòn Đánh Thường & Bị Bắn Trúng (Arrow & Hit)")]
         [Tooltip("Âm thanh khi bắn tên thường (Assets/Audio/Arrow/Ingame_ArrowDrop2.ogg)")]
@@ -97,26 +110,32 @@ namespace AOG.Duel
         private const float HealDebounceSeconds = 0.08f;
         private const float HitDebounceSeconds = 0.05f;
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-        private static void AutoInitialize()
+        /// <summary>Khởi tạo lười khi thực sự vào trận đấu (không tự sinh ở Start / Menu / Loadout).</summary>
+        private static void EnsureInstance()
         {
-            if (Instance == null)
+            if (_instance != null) return;
+            SkillAudioManager found = FindFirstObjectByType<SkillAudioManager>();
+            if (found != null)
             {
-                GameObject go = new GameObject("SkillAudioManager");
-                Instance = go.AddComponent<SkillAudioManager>();
-                DontDestroyOnLoad(go);
+                _instance = found;
+                DontDestroyOnLoad(found.gameObject);
+                return;
             }
+
+            GameObject go = new GameObject("SkillAudioManager");
+            _instance = go.AddComponent<SkillAudioManager>();
+            DontDestroyOnLoad(go);
         }
 
         private void Awake()
         {
-            if (Instance != null && Instance != this)
+            if (_instance != null && _instance != this)
             {
                 Destroy(gameObject);
                 return;
             }
 
-            Instance = this;
+            _instance = this;
             DontDestroyOnLoad(gameObject);
 
             audioSource = GetComponent<AudioSource>();
@@ -128,6 +147,13 @@ namespace AOG.Duel
             audioSource.spatialBlend = 0f; // 2D Sound
 
             LoadDefaultClipsIfMissing();
+        }
+
+        private void OnApplicationQuit() => _isQuitting = true;
+
+        private void OnDestroy()
+        {
+            if (_instance == this) _instance = null;
         }
 
         private void Reset()

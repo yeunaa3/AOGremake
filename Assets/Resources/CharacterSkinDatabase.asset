@@ -61,7 +61,7 @@ MonoBehaviour:
     body: {fileID: 21300000, guid: 7260ccc155ad9a340a37ee950eb0063f, type: 3}
     shoulderL: {fileID: 21300000, guid: 05bed8b0abe049e40b05b6879e086531, type: 3}
     armL: {fileID: 21300000, guid: 48e20b5e037cc25429d651b833fffca3, type: 3}
-    handL: {fileID: 21300000, guid: fe061f6e5bddecb44bb86a8d586d91be, type: 3}
+    handL: {fileID: 21300000, guid: f93ca608e12d2bf488dcd14b7252883f, type: 3}
     shoulderR: {fileID: 21300000, guid: 93fe3147385160f4f83124b36893f288, type: 3}
     armR: {fileID: 21300000, guid: 9335661cebc64f441b72c598d4e7146d, type: 3}
     handR: {fileID: 21300000, guid: f93ca608e12d2bf488dcd14b7252883f, type: 3}
@@ -102,7 +102,7 @@ MonoBehaviour:
     head: {fileID: 21300000, guid: 90bc7759974160842a1967644180d336, type: 3}
     body: {fileID: 21300000, guid: d728cf23d402d2745b4b06028da09352, type: 3}
     shoulderL: {fileID: 21300000, guid: 9eb5f2336a862d349a4ced3f2650461d, type: 3}
-    armL: {fileID: 21300000, guid: c505beecfc0edb34bbf3dd3a75daadec, type: 3}
+    armL: {fileID: 21300000, guid: 591d8b0c5369a5f4da51d2ebe34e09ab, type: 3}
     handL: {fileID: 21300000, guid: 7a86a8e263c51f34cb63cc1836dd2aaa, type: 3}
     shoulderR: {fileID: 21300000, guid: be61df1468026724fb40e3334311c9c1, type: 3}
     armR: {fileID: 21300000, guid: 591d8b0c5369a5f4da51d2ebe34e09ab, type: 3}

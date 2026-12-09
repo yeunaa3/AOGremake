@@ -1,6 +1,10 @@
 using System.Collections;
+using System.Collections.Generic;
+using AOG.Core.PubSub;
+using AOG.Core.UI;
 using UnityEngine;
 using UnityEngine.UI;
+using ZBase.Foundation.PubSub;
 
 namespace AOG.Duel
 {
@@ -41,6 +45,20 @@ namespace AOG.Duel
         private AudioSource audioSource;
         private int lastStep = -1;
         private Coroutine punchRoutine;
+        private GameState currentState = GameState.Waiting;
+        private readonly List<ISubscription> subscriptions = new();
+
+        public void BindMatch(GameManager gm, Image target = null)
+        {
+            matchManager = gm;
+            if (target != null)
+            {
+                targetImage = target;
+            }
+            EnsureTargetImage();
+            lastStep = -1;
+            currentState = matchManager != null ? matchManager.State : GameState.Waiting;
+        }
 
         private void Awake()
         {
@@ -68,10 +86,10 @@ namespace AOG.Duel
                 return;
             }
 
-            Canvas canvas = FindFirstObjectByType<Canvas>();
-            if (canvas == null) return;
+            Transform hudRoot = UIManager.FindActiveHudRoot();
+            if (hudRoot == null) return;
 
-            Transform existing = canvas.transform.Find("CountdownDisplayImage");
+            Transform existing = hudRoot.Find("CountdownDisplayImage");
             if (existing != null)
             {
                 targetImage = existing.GetComponent<Image>();
@@ -79,7 +97,7 @@ namespace AOG.Duel
             else
             {
                 GameObject go = new GameObject("CountdownDisplayImage", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-                go.transform.SetParent(canvas.transform, false);
+                go.transform.SetParent(hudRoot, false);
                 go.transform.SetAsLastSibling();
 
                 RectTransform rt = go.GetComponent<RectTransform>();
@@ -137,22 +155,19 @@ namespace AOG.Duel
             {
                 matchManager = GetComponent<GameManager>() ?? FindFirstObjectByType<GameManager>();
             }
+            currentState = matchManager != null ? matchManager.State : GameState.Waiting;
 
-            if (matchManager != null)
-            {
-                matchManager.StateChanged += HandleStateChanged;
-                matchManager.CountdownChanged += HandleCountdownChanged;
-            }
+            var gameSub = WorldMessenger.Subscriber.Scope<GameplayScope>();
+            subscriptions.Add(gameSub.Subscribe<MatchStateChangedMessage>(msg => HandleStateChanged(msg.State)));
+            subscriptions.Add(gameSub.Subscribe<MatchCountdownChangedMessage>(msg => HandleCountdownChanged(msg.Remaining)));
             lastStep = -1;
         }
 
         private void OnDisable()
         {
-            if (matchManager != null)
-            {
-                matchManager.StateChanged -= HandleStateChanged;
-                matchManager.CountdownChanged -= HandleCountdownChanged;
-            }
+            for (int i = 0; i < subscriptions.Count; i++) subscriptions[i]?.Dispose();
+            subscriptions.Clear();
+
             if (targetImage != null)
             {
                 targetImage.gameObject.SetActive(false);
@@ -161,6 +176,7 @@ namespace AOG.Duel
 
         private void HandleStateChanged(GameState state)
         {
+            currentState = state;
             if (state == GameState.Countdown)
             {
                 lastStep = -1;
@@ -177,7 +193,7 @@ namespace AOG.Duel
 
         private void HandleCountdownChanged(float remaining)
         {
-            if (matchManager == null || matchManager.State != GameState.Countdown) return;
+            if (currentState != GameState.Countdown) return;
 
             if (targetImage == null) EnsureTargetImage();
             if (targetImage == null) return;

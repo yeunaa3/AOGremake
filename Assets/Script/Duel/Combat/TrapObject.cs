@@ -1,4 +1,5 @@
 using System.Collections;
+using AOG.Core.Pool;
 using UnityEngine;
 
 namespace AOG.Duel
@@ -185,8 +186,8 @@ namespace AOG.Duel
                 {
                     float randXi = horizontalRandomness > 0f ? Random.Range(-horizontalRandomness, horizontalRandomness) : 0f;
                     Vector3 childPos = new Vector3(basePos.x + first + i * spreadDistance + randXi, basePos.y + actualDrop, basePos.z);
-                    GameObject siblingObj = SummonPool.Instance != null
-                        ? SummonPool.Instance.Spawn(gameObject, childPos, Quaternion.identity)
+                    GameObject siblingObj = PoolManager.Instance != null
+                        ? PoolManager.Instance.Rent(gameObject, childPos, Quaternion.identity)
                         : Instantiate(gameObject, childPos, Quaternion.identity);
                     TrapObject sibling = siblingObj.GetComponent<TrapObject>();
                     if (sibling != null)
@@ -536,9 +537,9 @@ namespace AOG.Duel
         public void Despawn()
         {
             StopAllCoroutines();
-            if (SummonPool.Instance != null)
+            if (PoolManager.HasInstance)
             {
-                SummonPool.Instance.Return(gameObject);
+                PoolManager.Instance.Return(gameObject);
             }
             else
             {

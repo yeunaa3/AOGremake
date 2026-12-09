@@ -1,4 +1,5 @@
-using System;
+using AOG.Core.Assets;
+using AOG.Core.PubSub;
 using UnityEngine;
 
 namespace AOG.Duel
@@ -54,8 +55,6 @@ namespace AOG.Duel
             }
         }
 
-        public event Action<CharacterSkinData> SkinChanged;
-
         private static void EnsureInstance()
         {
             CharacterSkinManager found = FindFirstObjectByType<CharacterSkinManager>();
@@ -94,7 +93,7 @@ namespace AOG.Duel
 
             if (database == null)
             {
-                database = Resources.Load<CharacterSkinDatabase>("CharacterSkinDatabase");
+                database = AssetLoader.Load<CharacterSkinDatabase>("CharacterSkinDatabase");
             }
 
             int count = database != null && database.Skins != null ? database.Skins.Count : 1;
@@ -111,7 +110,7 @@ namespace AOG.Duel
             PlayerPrefs.Save();
 
             CharacterSkinData skin = CurrentSkin;
-            SkinChanged?.Invoke(skin);
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new SkinChangedMessage(skin), logger: WorldMessenger.QuietLogger);
             return skin;
         }
 
@@ -125,7 +124,7 @@ namespace AOG.Duel
             PlayerPrefs.Save();
 
             CharacterSkinData skin = CurrentSkin;
-            SkinChanged?.Invoke(skin);
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new SkinChangedMessage(skin), logger: WorldMessenger.QuietLogger);
         }
 
         public void ApplyCurrentSkin(GameObject characterRoot)

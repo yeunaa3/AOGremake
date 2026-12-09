@@ -1,7 +1,11 @@
 using System.Collections;
 using System.Collections.Generic;
+using AOG.Core.Assets;
+using AOG.Core.Pool;
+using AOG.Core.PubSub;
 using UnityEngine;
 using UnityEngine.Serialization;
+using ZBase.Foundation.PubSub;
 
 namespace AOG.Duel
 {
@@ -21,8 +25,10 @@ namespace AOG.Duel
         private PlayerAction action;
         private AutoShoot autoShoot;
         private PlayerAnim anim;
-        private ArrowPool pool;
         private GameManager game;
+        private static readonly HashSet<Arrow> ActiveArrows = new();
+        private static Arrow cachedDefaultArrowPrefab;
+        private ISubscription skinChangedSub;
         private Transform arrowHoldPoint;
         private Transform arrowSpawnPoint;
         private Transform aimPoint;
@@ -57,7 +63,7 @@ namespace AOG.Duel
         public Gear Gear => gear;
         public PlayerAction Action => action;
         public PlayerAnim Anim => anim;
-        public ArrowPool Pool => pool;
+        public static IEnumerable<Arrow> AllActiveArrows => ActiveArrows;
         public bool Alive => playing && stats.Alive;
         public bool CanMove => Alive && stats.CanMove;
         public bool CanAttack => Alive && stats.CanAttack;
@@ -96,19 +102,14 @@ namespace AOG.Duel
 
         private void OnEnable()
         {
-            if (CharacterSkinManager.HasInstance)
-            {
-                CharacterSkinManager.Instance.SkinChanged -= HandleSkinChanged;
-                CharacterSkinManager.Instance.SkinChanged += HandleSkinChanged;
-            }
+            skinChangedSub?.Dispose();
+            skinChangedSub = WorldMessenger.Subscriber.Scope<LoadoutScope>().Subscribe<SkinChangedMessage>(msg => HandleSkinChanged(msg.Skin));
         }
 
         private void OnDisable()
         {
-            if (CharacterSkinManager.HasInstance)
-            {
-                CharacterSkinManager.Instance.SkinChanged -= HandleSkinChanged;
-            }
+            skinChangedSub?.Dispose();
+            skinChangedSub = null;
         }
 
         private void Start()
@@ -134,6 +135,8 @@ namespace AOG.Duel
 
         private void Update()
         {
+            if (Time.timeScale <= 0f) return;
+
             if (!Alive || inputs == null || inputs.Length == 0)
             {
                 move.Input(0f);
@@ -182,11 +185,67 @@ namespace AOG.Duel
             }
         }
 
-        public void Setup(GameManager manager, PlayerController enemy, int id, ArrowPool arrowPool)
+        public void Setup(GameManager manager, PlayerController enemy, int id)
         {
-            game = manager; Enemy = enemy; team = id; pool = arrowPool;
+            game = manager; Enemy = enemy; team = id;
             ApplySavedSkinIfPlayer();
             LookAtEnemy();
+        }
+
+        public static Arrow GetDefaultArrowPrefab()
+        {
+            if (cachedDefaultArrowPrefab == null)
+            {
+                GameObject fromResources = AssetLoader.LoadPrefab("arrow");
+                if (fromResources != null) cachedDefaultArrowPrefab = fromResources.GetComponent<Arrow>();
+#if UNITY_EDITOR
+                if (cachedDefaultArrowPrefab == null)
+                {
+                    cachedDefaultArrowPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<Arrow>("Assets/Prefab/arrow.prefab");
+                }
+#endif
+            }
+            return cachedDefaultArrowPrefab;
+        }
+
+        public static void PrewarmDefaultArrow(int count = 12)
+        {
+            Arrow prefab = GetDefaultArrowPrefab();
+            if (prefab != null && PoolManager.Instance != null)
+            {
+                PoolManager.Instance.Prewarm(prefab.gameObject, count);
+            }
+        }
+
+        public static void ClearActiveArrows() => ActiveArrows.Clear();
+
+        public Arrow RentArrow(Arrow customPrefab = null)
+        {
+            Arrow prefab = customPrefab != null ? customPrefab : GetDefaultArrowPrefab();
+            if (prefab == null || PoolManager.Instance == null) return null;
+
+            Arrow projectile = PoolManager.Instance.Rent(prefab, Vector3.zero, Quaternion.identity, null, activate: false);
+            if (projectile == null) return null;
+
+            ActiveArrows.Add(projectile);
+            projectile.PrepareForPool(ReturnArrow);
+            return projectile;
+        }
+
+        private static void ReturnArrow(Arrow projectile)
+        {
+            if (projectile == null) return;
+            ActiveArrows.Remove(projectile);
+            projectile.ResetProjectile();
+
+            if (PoolManager.HasInstance)
+            {
+                PoolManager.Instance.Return(projectile.gameObject);
+            }
+            else
+            {
+                Destroy(projectile.gameObject);
+            }
         }
 
         public void RefreshInputs()
@@ -366,8 +425,8 @@ namespace AOG.Duel
             for (int i = 0; i < Mathf.Max(1, count); i++)
             {
                 Vector2 position = center + Vector2.right * (first + i * spacing);
-                GameObject created = SummonPool.Instance != null
-                    ? SummonPool.Instance.Spawn(prefab, position, Quaternion.identity)
+                GameObject created = PoolManager.Instance != null
+                    ? PoolManager.Instance.Rent(prefab, position, Quaternion.identity)
                     : Instantiate(prefab, position, Quaternion.identity);
                 SkillObject skillObject = created.GetComponent<SkillObject>();
                 if (skillObject != null) skillObject.Setup(this);
@@ -406,7 +465,10 @@ namespace AOG.Duel
                 if (healPerTick > 0) { stats.Heal(healPerTick); SkillAudioManager.PlayHeal(); }
                 if (vfxPrefab != null)
                 {
-                    Instantiate(vfxPrefab, transform.position, Quaternion.identity);
+                    if (PoolManager.Instance != null)
+                        PoolManager.Instance.Rent(vfxPrefab, transform.position, Quaternion.identity);
+                    else
+                        Instantiate(vfxPrefab, transform.position, Quaternion.identity);
                 }
             }
             restHealCoroutine = null;
@@ -481,7 +543,7 @@ namespace AOG.Duel
                         destination = targetSnapshot + Vector2.right * horizontal;
                         launchPoint.y = Mathf.Max(launchPoint.y, destination.y + .5f);
                     }
-                    Arrow projectile = pool == null ? null : pool.Spawn(projectilePrefab);
+                    Arrow projectile = RentArrow(projectilePrefab);
                     if (projectile == null) continue;
                     Sprite sprite = stats.ArrowSprite;
                     projectile.Launch(this, launchPoint, destination,
@@ -513,8 +575,8 @@ namespace AOG.Duel
             for (int i = 0; i < count; i++)
             {
                 Vector2 position = start + Vector2.right * (first + i * data.objectSpacing);
-                GameObject created = SummonPool.Instance != null
-                    ? SummonPool.Instance.Spawn(data.prefab, position, Quaternion.identity)
+                GameObject created = PoolManager.Instance != null
+                    ? PoolManager.Instance.Rent(data.prefab, position, Quaternion.identity)
                     : Instantiate(data.prefab, position, Quaternion.identity);
                 SkillObject skillObject = created.GetComponent<SkillObject>();
                 if (skillObject != null) skillObject.Setup(this);
@@ -538,7 +600,8 @@ namespace AOG.Duel
             if (sprite == null) return;
 
             int count = Mathf.Max(1, amount);
-            Vector3 projectileScale = pool == null ? Vector3.one : pool.DefaultProjectileScale;
+            Arrow defaultArrow = GetDefaultArrowPrefab();
+            Vector3 projectileScale = defaultArrow == null ? Vector3.one : defaultArrow.transform.localScale;
             Vector3 parentScale = arrowHoldPoint.lossyScale;
             Vector3 matchingLocalScale = new Vector3(
                 projectileScale.x / Mathf.Max(.0001f, Mathf.Abs(parentScale.x)),
@@ -609,7 +672,7 @@ namespace AOG.Duel
             int effectPower, float effectDuration, float lifeSteal,
             GameObject worldEffect, int resetCooldownSlot, bool isNormalShot = false)
         {
-            Arrow arrow = pool == null ? null : pool.Spawn();
+            Arrow arrow = RentArrow();
             if (arrow == null || sprite == null) return false;
 
             arrow.Launch(this, start, target, path, arc, damage, sprite, speedMultiplier,
@@ -642,18 +705,31 @@ namespace AOG.Duel
         {
             if (delay > 0f) yield return new WaitForSeconds(delay);
             if (!Alive) yield break;
-            GameObject prefab = highBeamEffectPrefab != null ? highBeamEffectPrefab : Resources.Load<GameObject>("HighBeamEffect");
-            if (prefab == null) yield break;
             Vector3 spawnPos = aimPoint != null ? aimPoint.position : (arrowSpawnPoint != null ? arrowSpawnPoint.position : transform.position);
-            Instantiate(prefab, spawnPos, Quaternion.identity);
+            if (PoolManager.Instance != null)
+            {
+                if (highBeamEffectPrefab != null)
+                    PoolManager.Instance.Rent(highBeamEffectPrefab, spawnPos, Quaternion.identity);
+                else
+                    PoolManager.Instance.Rent("HighBeamEffect", spawnPos, Quaternion.identity);
+            }
+            else if (highBeamEffectPrefab != null)
+            {
+                Instantiate(highBeamEffectPrefab, spawnPos, Quaternion.identity);
+            }
         }
 
         private void PlayBowShotEffect()
         {
             if (bowShotEffectPrefab == null) return;
             Transform point = BowEffectPoint != null ? BowEffectPoint : (arrowSpawnPoint != null ? arrowSpawnPoint : transform);
-            GameObject ring = Instantiate(bowShotEffectPrefab, point.position, point.rotation);
-            StartCoroutine(AnimateBowShotRing(ring, point, ringBeatDuration));
+            GameObject ring = PoolManager.Instance != null
+                ? PoolManager.Instance.Rent(bowShotEffectPrefab, point.position, point.rotation)
+                : Instantiate(bowShotEffectPrefab, point.position, point.rotation);
+            if (ring != null)
+            {
+                StartCoroutine(AnimateBowShotRing(ring, point, ringBeatDuration));
+            }
         }
 
         private IEnumerator AnimateBowShotRing(GameObject instance, Transform followPoint, float beatTime)
@@ -709,7 +785,14 @@ namespace AOG.Duel
 
             if (instance != null)
             {
-                Destroy(instance);
+                if (PoolManager.HasInstance)
+                {
+                    PoolManager.Instance.Return(instance);
+                }
+                else
+                {
+                    Destroy(instance);
+                }
             }
         }
 

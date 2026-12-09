@@ -1,7 +1,9 @@
 using System.Collections.Generic;
-
+using AOG.Core.Assets;
+using AOG.Core.PubSub;
+using AOG.Core.UI;
 using UnityEngine;
-
+using ZBase.Foundation.PubSub;
 using UnityEngine.UI;
 
 
@@ -76,7 +78,25 @@ namespace AOG.Duel
 
         private int lastDisplayedSeconds = -1;
 
+        private readonly List<ISubscription> subscriptions = new();
 
+
+
+        public void BindMatch(GameManager gm, RectTransform targetContainer = null)
+        {
+            matchManager = gm;
+            if (targetContainer != null)
+            {
+                container = targetContainer;
+                CollectDigitImages();
+            }
+            LoadDefaultSprites();
+            EnsureContainer();
+            if (matchManager != null)
+            {
+                UpdateDisplay(Mathf.CeilToInt(matchManager.MatchTimeRemaining));
+            }
+        }
 
         private void Awake()
 
@@ -104,19 +124,9 @@ namespace AOG.Duel
 
         {
 
-            if (matchManager != null)
+            subscriptions.Add(WorldMessenger.Subscriber.Scope<GameplayScope>().Subscribe<MatchTimeChangedMessage>(msg => HandleTimeChanged(msg.Remaining)));
 
-            {
-
-                matchManager.MatchTimeChanged -= HandleTimeChanged;
-
-                matchManager.MatchTimeChanged += HandleTimeChanged;
-
-                matchManager.StateChanged -= HandleStateChanged;
-
-                matchManager.StateChanged += HandleStateChanged;
-
-            }
+            subscriptions.Add(WorldMessenger.Subscriber.Scope<GameplayScope>().Subscribe<MatchStateChangedMessage>(msg => HandleStateChanged(msg.State)));
 
 
 
@@ -150,15 +160,9 @@ namespace AOG.Duel
 
         {
 
-            if (matchManager != null)
+            for (int i = 0; i < subscriptions.Count; i++) subscriptions[i]?.Dispose();
 
-            {
-
-                matchManager.MatchTimeChanged -= HandleTimeChanged;
-
-                matchManager.StateChanged -= HandleStateChanged;
-
-            }
+            subscriptions.Clear();
 
         }
 
@@ -213,84 +217,53 @@ namespace AOG.Duel
 
 
             if (needLoad)
-
             {
-
-#if UNITY_EDITOR
-
                 for (int i = 0; i < 10; i++)
-
                 {
-
-                    string path = $"Assets/Art/UI/TimerDigits/Digit_{i}.png";
-
-                    digitSprites[i] = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(path);
-
+                    if (digitSprites[i] == null)
+                    {
+                        digitSprites[i] = AssetLoader.Load<Sprite>($"TimerDigits/Digit_{i}");
+                    }
                 }
-
-#endif
-
             }
-
         }
 
-
+        private void CollectDigitImages()
+        {
+            if (container == null) return;
+            digitImages.Clear();
+            for (int i = 0; i < container.childCount; i++)
+            {
+                Transform child = container.GetChild(i);
+                Image img = child.GetComponent<Image>();
+                if (img != null)
+                {
+                    digitImages.Add(img);
+                }
+            }
+        }
 
         private void EnsureContainer()
-
         {
-
-            if (container != null) return;
-
-
-
-            // Tìm Canvas chính trong Scene
-
-            Canvas canvas = FindFirstObjectByType<Canvas>();
-
-            if (canvas == null) return;
-
-
-
-            Transform existing = canvas.transform.Find("MatchTimerDigitsContainer");
-
-            if (existing != null)
-
+            if (container != null)
             {
-
-                container = existing.GetComponent<RectTransform>();
-
-                // Thu thập sẵn các chữ số hiện có trong container trên Scene
-
-                digitImages.Clear();
-
-                for (int i = 0; i < container.childCount; i++)
-
-                {
-
-                    Transform child = container.GetChild(i);
-
-                    Image img = child.GetComponent<Image>();
-
-                    if (img != null)
-
-                    {
-
-                        digitImages.Add(img);
-
-                    }
-
-                }
-
+                if (digitImages.Count == 0 && container.childCount > 0) CollectDigitImages();
                 return;
-
             }
 
+            Transform hudRoot = UIManager.FindActiveHudRoot();
+            if (hudRoot == null) return;
 
+            Transform existing = hudRoot.Find("MatchTimerDigitsContainer");
+            if (existing != null)
+            {
+                container = existing.GetComponent<RectTransform>();
+                CollectDigitImages();
+                return;
+            }
 
             GameObject obj = new GameObject("MatchTimerDigitsContainer", typeof(RectTransform));
-
-            obj.transform.SetParent(canvas.transform, false);
+            obj.transform.SetParent(hudRoot, false);
 
             container = obj.GetComponent<RectTransform>();
 

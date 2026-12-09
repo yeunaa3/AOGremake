@@ -1,6 +1,8 @@
 using System;
+using AOG.Core.PubSub;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using ZBase.Foundation.PubSub;
 
 namespace AOG.Duel
 {
@@ -80,6 +82,8 @@ namespace AOG.Duel
             }
         }
 
+        private ISubscription audioSettingsSub;
+
         private void Awake()
         {
             if (instance != null && instance != this)
@@ -102,6 +106,7 @@ namespace AOG.Duel
 
             LoadDefaultAssets();
             SceneManager.sceneLoaded += OnSceneLoaded;
+            audioSettingsSub = WorldMessenger.Subscriber.Scope<SettingsScope>().Subscribe<AudioSettingsChangedMessage>(ApplyCurrentVolume);
         }
 
         private void OnDestroy()
@@ -109,6 +114,8 @@ namespace AOG.Duel
             if (instance == this)
             {
                 SceneManager.sceneLoaded -= OnSceneLoaded;
+                audioSettingsSub?.Dispose();
+                audioSettingsSub = null;
                 instance = null;
             }
         }
@@ -220,8 +227,7 @@ namespace AOG.Duel
         public static bool IsPreMatchScene(string sceneName)
         {
             if (string.IsNullOrEmpty(sceneName)) return false;
-            return string.Equals(sceneName, "Menu", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(sceneName, "Loadout", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(sceneName, "Menu", StringComparison.OrdinalIgnoreCase);
         }
     }
 }

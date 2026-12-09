@@ -21,7 +21,6 @@ namespace AOG.Duel
         private PlayerStats selfStats;
         private PlayerStats enemyStats;
         private PlayerAction selfAction;
-        private ArrowPool arrowPool;
 
         private float nextDecisionTime;
         private float currentMove;
@@ -51,15 +50,10 @@ namespace AOG.Duel
                 if (enemy == null) enemy = self.Enemy;
                 if (selfStats == null) selfStats = self.Stats;
                 if (selfAction == null) selfAction = self.Action;
-                if (arrowPool == null) arrowPool = self.Pool;
             }
             if (enemy != null && enemyStats == null)
             {
                 enemyStats = enemy.Stats;
-            }
-            if (arrowPool == null)
-            {
-                arrowPool = FindFirstObjectByType<ArrowPool>();
             }
         }
 
@@ -114,12 +108,12 @@ namespace AOG.Duel
         // =========================================================================
         private void CheckIncomingProjectilesAndDodge()
         {
-            if (arrowPool == null || self == null) return;
+            if (self == null) return;
 
             float selfX = self.transform.position.x;
             Vector2 selfPos = self.transform.position;
 
-            foreach (Arrow arrow in arrowPool.ActiveArrows)
+            foreach (Arrow arrow in PlayerController.AllActiveArrows)
             {
                 if (arrow == null || !arrow.IsFlying || arrow.Owner == self) continue;
 

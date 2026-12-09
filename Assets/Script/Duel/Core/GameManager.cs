@@ -1,7 +1,12 @@
 using System;
 using System.Collections;
+using AOG.Core.Assets;
+using AOG.Core.Pool;
+using AOG.Core.PubSub;
+using AOG.Core.UI;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using ZBase.Foundation.PubSub;
 
 namespace AOG.Duel
 {
@@ -10,7 +15,6 @@ namespace AOG.Duel
         [Header("Participants")]
         [SerializeField] private PlayerController playerOne;
         [SerializeField] private PlayerController playerTwo;
-        [SerializeField] private ArrowPool projectilePool;
 
         [Header("Vị trí bắt đầu trận")]
         [SerializeField] private Transform playerSpawn;
@@ -21,6 +25,8 @@ namespace AOG.Duel
         [SerializeField] private HealthUI enemyHealthBar;
 
         [Header("Rules")]
+        [Tooltip("0: tự nhận theo tên Scene, 1: Map 1 (Angel), 2: Map 2 (Devil)")]
+        [SerializeField] private int mapIndex = 0;
         [SerializeField] private bool startAutomatically = true;
         [SerializeField, Min(0f)] private float countdownDuration = 4f;
         [SerializeField, Min(0f)] private float matchDuration = 90f;
@@ -48,6 +54,8 @@ namespace AOG.Duel
         [SerializeField, Range(0f, 1f)] private float loseSfxVolume = 0.8f;
 
         private Coroutine countdownRoutine;
+        private ISubscription audioSettingsSub;
+        private BattleHudScreen activeBattleHud;
 
         public GameState State { get; private set; } = GameState.Waiting;
         public PlayerController PlayerOne => playerOne;
@@ -56,35 +64,47 @@ namespace AOG.Duel
         public float MatchTimeRemaining { get; private set; }
         public PlayerController Winner { get; private set; }
 
-        public event Action<GameState> StateChanged;
-        public event Action<float> CountdownChanged;
-        public event Action<float> MatchTimeChanged;
-        public event Action<PlayerController> MatchFinished;
+        private void OnEnable()
+        {
+            audioSettingsSub?.Dispose();
+            audioSettingsSub = WorldMessenger.Subscriber.Scope<SettingsScope>().Subscribe<AudioSettingsChangedMessage>(HandleAudioSettingsChanged);
+        }
+
+        private void OnDisable()
+        {
+            audioSettingsSub?.Dispose();
+            audioSettingsSub = null;
+        }
+
+        private bool IsMap2Arena()
+        {
+            if (mapIndex == 2) return true;
+            if (mapIndex == 1) return false;
+            string sceneName = SceneManager.GetActiveScene().name;
+            return sceneName.IndexOf("Map2", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   sceneName.IndexOf("Devil", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private void HandleAudioSettingsChanged(AudioSettingsChangedMessage msg)
+        {
+            if (bgmSource == null || !bgmSource.isPlaying) return;
+            float baseVol = IsMap2Arena() ? map2BgmVolume : map1BgmVolume;
+            bgmSource.volume = baseVol * msg.BgmVolume;
+        }
 
         private void Start()
         {
-            if (GetComponent<CountdownDisplayUI>() == null && FindFirstObjectByType<CountdownDisplayUI>() == null)
-            {
-                gameObject.AddComponent<CountdownDisplayUI>();
-            }
-
-            if (GetComponent<MatchTimerDisplayUI>() == null && FindFirstObjectByType<MatchTimerDisplayUI>() == null)
-            {
-                gameObject.AddComponent<MatchTimerDisplayUI>();
-            }
-
-            if (GetComponent<MatchEndPresentationUI>() == null && FindFirstObjectByType<MatchEndPresentationUI>() == null)
-            {
-                gameObject.AddComponent<MatchEndPresentationUI>();
-            }
-
+            PlayerController.PrewarmDefaultArrow(12);
             SetupAudio();
 
             if (startAutomatically)
             {
                 StartMatch();
             }
-            else ConfigureParticipants();
+            else
+            {
+                ConfigureParticipants();
+            }
         }
 
         private void SetupAudio()
@@ -118,21 +138,14 @@ namespace AOG.Duel
         {
             if (bgmSource == null) return;
 
-            string sceneName = SceneManager.GetActiveScene().name;
-            AudioClip clipToPlay = map1Bgm;
-            float vol = map1BgmVolume;
-
-            if (sceneName.IndexOf("Map2", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                sceneName.IndexOf("Devil", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                clipToPlay = map2Bgm;
-                vol = map2BgmVolume;
-            }
+            bool isMap2 = IsMap2Arena();
+            AudioClip clipToPlay = isMap2 ? map2Bgm : map1Bgm;
+            float vol = isMap2 ? map2BgmVolume : map1BgmVolume;
 
             if (clipToPlay != null)
             {
                 bgmSource.clip = clipToPlay;
-                bgmSource.volume = vol;
+                bgmSource.volume = vol * PlayerPrefs.GetFloat("BGM_Volume", 0.5f);
                 bgmSource.loop = true;
                 bgmSource.Play();
             }
@@ -140,10 +153,11 @@ namespace AOG.Duel
 
         private void Update()
         {
+            if (GameModeManager.IsTutorial) return;
             if (State != GameState.Playing || matchDuration <= 0f) return;
 
             MatchTimeRemaining = Mathf.Max(0f, MatchTimeRemaining - Time.deltaTime);
-            MatchTimeChanged?.Invoke(MatchTimeRemaining);
+            WorldMessenger.Publisher.Scope<GameplayScope>().Publish(new MatchTimeChangedMessage(MatchTimeRemaining), logger: WorldMessenger.QuietLogger);
             if (MatchTimeRemaining <= 0f)
             {
                 FinishByTimeLimit();
@@ -163,8 +177,8 @@ namespace AOG.Duel
                 StopCoroutine(countdownRoutine);
             }
 
-            projectilePool?.ReturnAll();
-            SummonPool.Instance.ReturnAll();
+            PlayerController.ClearActiveArrows();
+            if (PoolManager.HasInstance) PoolManager.Instance.ReturnAll();
             ConfigureParticipants();
             playerOne.ResetPlayer();
             playerTwo.ResetPlayer();
@@ -175,11 +189,23 @@ namespace AOG.Duel
             playerTwo.LookAtEnemy();
             Winner = null;
             MatchTimeRemaining = matchDuration;
-            MatchTimeChanged?.Invoke(MatchTimeRemaining);
+            WorldMessenger.Publisher.Scope<GameplayScope>().Publish(new MatchTimeChangedMessage(MatchTimeRemaining), logger: WorldMessenger.QuietLogger);
 
             if (bgmSource != null && !bgmSource.isPlaying)
             {
                 PlayMatchBgm();
+            }
+
+            if (GameModeManager.IsTutorial)
+            {
+                SetState(GameState.Playing);
+                playerOne.Play(true);
+                playerTwo.Play(true);
+
+                TutorialMatchController tutorial = GetComponent<TutorialMatchController>();
+                if (tutorial == null) tutorial = gameObject.AddComponent<TutorialMatchController>();
+                tutorial.Initialize(this, playerOne, playerTwo);
+                return;
             }
 
             countdownRoutine = StartCoroutine(CountdownRoutine());
@@ -187,6 +213,7 @@ namespace AOG.Duel
 
         public void NotifyCharacterDied(PlayerController deadCharacter)
         {
+            if (GameModeManager.IsTutorial) return;
             if (State != GameState.Playing) return;
 
             PlayerController winner = deadCharacter == playerOne ? playerTwo : playerOne;
@@ -199,6 +226,11 @@ namespace AOG.Duel
 
         public void ReloadCurrentScene()
         {
+            if (StageController.HasInstance)
+            {
+                StageController.Instance.ReloadCurrentArena();
+                return;
+            }
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 
@@ -206,7 +238,7 @@ namespace AOG.Duel
         {
             SetState(GameState.Countdown);
             CountdownRemaining = countdownDuration;
-            CountdownChanged?.Invoke(CountdownRemaining);
+            WorldMessenger.Publisher.Scope<GameplayScope>().Publish(new MatchCountdownChangedMessage(CountdownRemaining), logger: WorldMessenger.QuietLogger);
 
             if (playerOne != null) playerOne.LookAtEnemy();
             if (playerTwo != null) playerTwo.LookAtEnemy();
@@ -214,8 +246,9 @@ namespace AOG.Duel
             while (CountdownRemaining > 0f)
             {
                 yield return null;
+                if (Time.timeScale <= 0f) continue;
                 CountdownRemaining = Mathf.Max(0f, CountdownRemaining - Time.unscaledDeltaTime);
-                CountdownChanged?.Invoke(CountdownRemaining);
+                WorldMessenger.Publisher.Scope<GameplayScope>().Publish(new MatchCountdownChangedMessage(CountdownRemaining), logger: WorldMessenger.QuietLogger);
                 if (playerOne != null) playerOne.LookAtEnemy();
                 if (playerTwo != null) playerTwo.LookAtEnemy();
             }
@@ -244,8 +277,8 @@ namespace AOG.Duel
             SetState(GameState.Finished);
             playerOne.Play(false);
             playerTwo.Play(false);
-            projectilePool?.ReturnAll();
-            SummonPool.Instance.ReturnAll();
+            PlayerController.ClearActiveArrows();
+            if (PoolManager.HasInstance) PoolManager.Instance.ReturnAll();
 
             if (playerOne != null) playerOne.LookAtEnemy();
             if (playerTwo != null) playerTwo.LookAtEnemy();
@@ -291,7 +324,7 @@ namespace AOG.Duel
                 }
             }
 
-            MatchFinished?.Invoke(winner);
+            WorldMessenger.Publisher.Scope<GameplayScope>().Publish(new MatchFinishedMessage(winner, playerOne, playerTwo), logger: WorldMessenger.QuietLogger);
         }
 
         private void ConfigureParticipants()
@@ -310,13 +343,17 @@ namespace AOG.Duel
                 CharacterSkinManager.Instance.ApplyCurrentSkin(playerOne.gameObject);
             }
 
-            playerOne.Setup(this, playerTwo, 0, projectilePool);
-            playerTwo.Setup(this, playerOne, 1, projectilePool);
+            playerOne.Setup(this, playerTwo, 0);
+            playerTwo.Setup(this, playerOne, 1);
 
-            // Phân biệt chế độ PVP (2 người chơi trên cùng máy) và PVE (đấu với Máy)
+            // Phân biệt chế độ PVP (2 người chơi trên cùng máy), Tutorial (hướng dẫn) và PVE (đấu với Máy)
             if (GameModeManager.IsPVP)
             {
                 ConfigureLocalPVP(playerOne, playerTwo);
+            }
+            else if (GameModeManager.IsTutorial)
+            {
+                ConfigureTutorialEnemy(playerTwo);
             }
             else
             {
@@ -329,7 +366,29 @@ namespace AOG.Duel
         
         private void ConfigureHUD(bool isPvp)
         {
-            Canvas canvas = FindFirstObjectByType<Canvas>();
+            if (activeBattleHud == null && UIManager.Instance != null)
+            {
+                var sc = UIManager.Instance.ScreenContainer;
+                if (sc != null && sc.Screens.Count > 0 && sc.Current.View is BattleHudScreen existingHud)
+                {
+                    activeBattleHud = existingHud;
+                }
+                else
+                {
+                    WorldMessenger.Publisher.Scope<UIScope>().Publish(
+                        new ShowScreenMessage(BattleHudScreen.ResourceKey, new BattleHudScreen.Data(this), playAnimation: false, loadAsync: false),
+                        logger: WorldMessenger.QuietLogger);
+                    activeBattleHud = sc != null && sc.Screens.Count > 0 ? sc.Current.View as BattleHudScreen : null;
+                }
+            }
+
+            if (activeBattleHud != null)
+            {
+                activeBattleHud.BindMatch(this);
+                return;
+            }
+
+            Canvas canvas = UIManager.FindSceneCanvas();
             if (canvas == null) return;
 
             // 1. Nút di chuyển (MoveButton) ở góc dưới bên trái
@@ -431,6 +490,21 @@ namespace AOG.Duel
             }
         }
 
+        private void ConfigureTutorialEnemy(PlayerController enemy)
+        {
+            if (enemy == null) return;
+
+            Bot bot = enemy.GetComponent<Bot>();
+            if (bot != null) bot.enabled = false;
+
+            KeyInput keyInput = enemy.GetComponent<KeyInput>();
+            if (keyInput != null) keyInput.enabled = false;
+
+            ConfigureEnemyLoadout(enemy);
+            // Ghi đè tắt lại Bot sau ConfigureEnemyLoadout (vì ConfigureEnemyLoadout bật lại Bot)
+            if (bot != null) bot.enabled = false;
+        }
+
         private void ConfigureLocalPVP(PlayerController p1, PlayerController p2)
         {
             if (p2 == null) return;
@@ -486,7 +560,7 @@ namespace AOG.Duel
             // 4. Chọn skin khác biệt cho Player 2 để dễ phân biệt
             CharacterSkinDatabase skinDb = CharacterSkinManager.HasInstance && CharacterSkinManager.Instance.Database != null
                 ? CharacterSkinManager.Instance.Database
-                : Resources.Load<CharacterSkinDatabase>("CharacterSkinDatabase");
+                : AssetLoader.Load<CharacterSkinDatabase>("CharacterSkinDatabase");
 
             if (skinDb != null && skinDb.Skins != null && skinDb.Skins.Count > 1)
             {
@@ -506,7 +580,7 @@ namespace AOG.Duel
             // 1. Random Skin
             CharacterSkinDatabase skinDb = CharacterSkinManager.HasInstance && CharacterSkinManager.Instance.Database != null
                 ? CharacterSkinManager.Instance.Database
-                : Resources.Load<CharacterSkinDatabase>("CharacterSkinDatabase");
+                : AssetLoader.Load<CharacterSkinDatabase>("CharacterSkinDatabase");
 
             CharacterSkinData randomSkin = null;
             if (skinDb != null && skinDb.Skins != null && skinDb.Skins.Count > 0)
@@ -517,7 +591,7 @@ namespace AOG.Duel
             }
 
             // 2. Random Bow
-            LoadoutDatabase loadoutDb = Resources.Load<LoadoutDatabase>("LoadoutDatabase");
+            LoadoutDatabase loadoutDb = AssetLoader.Load<LoadoutDatabase>("LoadoutDatabase");
             if (loadoutDb == null && PlayerLoadoutManager.HasInstance)
             {
                 loadoutDb = PlayerLoadoutManager.Instance.Database;
@@ -620,7 +694,7 @@ namespace AOG.Duel
         {
             if (State == state) return;
             State = state;
-            StateChanged?.Invoke(state);
+            WorldMessenger.Publisher.Scope<GameplayScope>().Publish(new MatchStateChangedMessage(state), logger: WorldMessenger.QuietLogger);
         }
     }
 }

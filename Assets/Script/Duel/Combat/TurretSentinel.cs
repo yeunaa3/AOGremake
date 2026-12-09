@@ -58,15 +58,7 @@ namespace AOG.Duel
             Sprite sprite = customArrowSprite != null ? customArrowSprite
                 : (owner.Stats != null ? owner.Stats.ArrowSprite : null);
 
-            Arrow projectile = null;
-            if (owner.Pool != null)
-            {
-                projectile = owner.Pool.Spawn(customArrowPrefab);
-            }
-            else if (customArrowPrefab != null)
-            {
-                projectile = Instantiate(customArrowPrefab);
-            }
+            Arrow projectile = owner.RentArrow(customArrowPrefab);
 
             if (projectile != null && sprite != null)
             {

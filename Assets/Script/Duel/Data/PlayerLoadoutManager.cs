@@ -1,4 +1,6 @@
-using System;
+using System;
+using AOG.Core.Assets;
+using AOG.Core.PubSub;
 using UnityEngine;
 
 namespace AOG.Duel
@@ -43,10 +45,10 @@ namespace AOG.Duel
         public SkillData[] EquippedSkills { get { InitializeIfNeeded(); return equippedSkills; } }
         public LoadoutDatabase Database { get { InitializeIfNeeded(); return database; } }
 
-        public event Action<BowData> BowChanged;
-        public event Action<int, SkillData> SkillChanged;
-        public event Action LoadoutChanged;
-        public event Action<int> ActiveSkillSetChanged;
+        // Sự kiện đã chuyển sang WorldMessenger (PubSub)
+
+
+
 
 
         private static void EnsureInstance()
@@ -87,7 +89,7 @@ namespace AOG.Duel
 
             if (database == null)
             {
-                database = Resources.Load<LoadoutDatabase>("LoadoutDatabase");
+                database = AssetLoader.Load<LoadoutDatabase>("LoadoutDatabase");
             }
 
             if (equippedSkills == null || equippedSkills.Length != 5)
@@ -126,10 +128,10 @@ namespace AOG.Duel
             {
                 equippedBow = bow;
                 PlayerPrefs.SetString(PrefKeyBow, id);
-                BowChanged?.Invoke(equippedBow);
+                WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new BowChangedMessage(equippedBow), logger: WorldMessenger.QuietLogger);
             }
             PlayerPrefs.Save();
-            LoadoutChanged?.Invoke();
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new LoadoutChangedMessage(), logger: WorldMessenger.QuietLogger);
         }
 
         public void EquipBow(BowData bow)
@@ -160,9 +162,9 @@ namespace AOG.Duel
             // 4. Tải các kỹ năng của set mới
             LoadSkillsForActiveSet();
 
-            ActiveSkillSetChanged?.Invoke(activeSkillSet);
-            BowChanged?.Invoke(equippedBow);
-            LoadoutChanged?.Invoke();
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new ActiveSkillSetChangedMessage(activeSkillSet), logger: WorldMessenger.QuietLogger);
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new BowChangedMessage(equippedBow), logger: WorldMessenger.QuietLogger);
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new LoadoutChangedMessage(), logger: WorldMessenger.QuietLogger);
         }
 
         public void SetSkill(int slot, SkillData skill)
@@ -189,8 +191,8 @@ namespace AOG.Duel
             }
             PlayerPrefs.Save();
 
-            SkillChanged?.Invoke(slot, skill);
-            LoadoutChanged?.Invoke();
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new SkillChangedMessage(slot, skill), logger: WorldMessenger.QuietLogger);
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new LoadoutChangedMessage(), logger: WorldMessenger.QuietLogger);
         }
 
         // Trang bị kỹ năng vào slot chỉ định. Nếu kỹ năng đã có ở slot khác thì tự động hoán đổi để tránh trùng lặp.

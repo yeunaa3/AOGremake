@@ -1,4 +1,5 @@
 using System.Collections;
+using AOG.Core.Pool;
 using UnityEngine;
 
 namespace AOG.Duel
@@ -55,6 +56,20 @@ namespace AOG.Duel
             SetupGlowBeam();
             SetupSparkles();
             SetupGroundBurst();
+        }
+
+        private void OnEnable()
+        {
+            elapsed = 0f;
+            isFading = false;
+            if (sparklesPs != null) { sparklesPs.Clear(true); sparklesPs.Play(true); }
+            if (burstPs != null) { burstPs.Clear(true); burstPs.Play(true); }
+        }
+
+        private void OnDisable()
+        {
+            if (sparklesPs != null) sparklesPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            if (burstPs != null) burstPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         }
 
         private void Start()
@@ -246,7 +261,14 @@ namespace AOG.Duel
 
                 if (fadeElapsed >= fadeDuration)
                 {
-                    Destroy(gameObject);
+                    if (PoolManager.HasInstance)
+                    {
+                        PoolManager.Instance.Return(gameObject);
+                    }
+                    else
+                    {
+                        Destroy(gameObject);
+                    }
                 }
             }
         }

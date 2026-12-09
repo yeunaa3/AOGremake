@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using AOG.Core.Pool;
 using UnityEngine;
 
 namespace AOG.Duel
@@ -388,9 +389,9 @@ namespace AOG.Duel
                 Destroy(ps.gameObject, 1.5f);
             }
 
-            if (SummonPool.Instance != null)
+            if (PoolManager.HasInstance)
             {
-                SummonPool.Instance.Return(gameObject);
+                PoolManager.Instance.Return(gameObject);
             }
             else
             {
@@ -641,9 +642,22 @@ namespace AOG.Duel
 
             if (landEffectPrefab != null)
             {
-                ParticleSystem ps = Instantiate(landEffectPrefab, transform.position, Quaternion.identity);
-                ps.Play(true);
-                Destroy(ps.gameObject, 1.5f);
+                if (PoolManager.Instance != null)
+                {
+                    ParticleSystem ps = PoolManager.Instance.Rent(landEffectPrefab, transform.position, Quaternion.identity);
+                    if (ps != null)
+                    {
+                        ps.Clear(true);
+                        ps.Play(true);
+                        PoolManager.Instance.ReturnAfterDelay(ps.gameObject, 1.5f);
+                    }
+                }
+                else
+                {
+                    ParticleSystem ps = Instantiate(landEffectPrefab, transform.position, Quaternion.identity);
+                    ps.Play(true);
+                    Destroy(ps.gameObject, 1.5f);
+                }
             }
         }
 

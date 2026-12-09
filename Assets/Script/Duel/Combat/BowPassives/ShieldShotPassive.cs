@@ -1,3 +1,4 @@
+using AOG.Core.Pool;
 using UnityEngine;
 
 namespace AOG.Duel
@@ -59,7 +60,7 @@ namespace AOG.Duel
                 {
                     if (state.activeSummons[i] != null)
                     {
-                        if (SummonPool.Instance != null) SummonPool.Instance.Return(state.activeSummons[i]);
+                        if (PoolManager.HasInstance) PoolManager.Instance.Return(state.activeSummons[i]);
                         else Destroy(state.activeSummons[i]);
                     }
                 }
@@ -98,8 +99,8 @@ namespace AOG.Duel
             Vector3 spawnPosition = player.transform.position + new Vector3(faceSign * targetFrontOffset, targetHeightOffset, 0f);
             Quaternion spawnRotation = Quaternion.Euler(0f, 0f, faceSign * targetRotationAngle);
 
-            GameObject spawnedObject = SummonPool.Instance != null
-                ? SummonPool.Instance.Spawn(shieldBarrierPrefab, spawnPosition, spawnRotation)
+            GameObject spawnedObject = PoolManager.Instance != null
+                ? PoolManager.Instance.Rent(shieldBarrierPrefab, spawnPosition, spawnRotation)
                 : Object.Instantiate(shieldBarrierPrefab, spawnPosition, spawnRotation);
 
             if (spawnedObject != null)

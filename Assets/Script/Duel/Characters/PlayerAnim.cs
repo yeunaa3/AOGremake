@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using AOG.Core.Assets;
+using AOG.Core.Pool;
 using UnityEngine;
 
 namespace AOG.Duel
@@ -73,9 +75,9 @@ namespace AOG.Duel
                 if (smokeMidPoint == null) smokeMidPoint = effect.Find("SmokeMid");
             }
 
-            if (smokeAheadPrefab == null) smokeAheadPrefab = Resources.Load<GameObject>("SmokeAhead");
-            if (smokeBackPrefab == null) smokeBackPrefab = Resources.Load<GameObject>("SmokeBack");
-            if (smokeMidPrefab == null) smokeMidPrefab = Resources.Load<GameObject>("SmokeMid");
+            if (smokeAheadPrefab == null) smokeAheadPrefab = AssetLoader.LoadPrefab("SmokeAhead");
+            if (smokeBackPrefab == null) smokeBackPrefab = AssetLoader.LoadPrefab("SmokeBack");
+            if (smokeMidPrefab == null) smokeMidPrefab = AssetLoader.LoadPrefab("SmokeMid");
 
             InitializeStatusParticles(effect != null ? effect : visual);
 
@@ -231,12 +233,19 @@ namespace AOG.Duel
 
         private void SpawnSmoke(GameObject prefab, Transform point, float baseScaleX)
         {
-            if (prefab == null) return;
+            if (prefab == null || PoolManager.Instance == null) return;
             Vector3 spawnPos = point != null ? point.position : transform.position;
             float faceSign = visual != null ? Mathf.Sign(visual.localScale.x) : 1f;
             Vector3 scale = prefab.transform.localScale;
             scale.x = (baseScaleX != 0f ? baseScaleX : scale.x) * faceSign;
-            EffectPool.Instance.Spawn(prefab, spawnPos, Quaternion.identity, scale);
+
+            GameObject fx = PoolManager.Instance.Rent(prefab, spawnPos, Quaternion.identity);
+            if (fx != null)
+            {
+                fx.transform.localScale = scale;
+                PooledEffect pooled = fx.GetComponent<PooledEffect>();
+                if (pooled != null) pooled.Play(obj => PoolManager.Instance.Return(obj));
+            }
         }
 
         // Animator chạy trước LateUpdate, nên đặt lại tư thế tại đây sẽ giữ nguyên từng khớp.

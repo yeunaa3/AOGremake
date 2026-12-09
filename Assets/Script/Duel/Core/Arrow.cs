@@ -296,6 +296,9 @@ namespace AOG.Duel
             worldEffectPrefab = shotWorldEffect;
             worldEffectCreated = false;
             activeOnHitPrefab = onHitSpawnPrefab != null ? onHitSpawnPrefab : onHitPrefab;
+            if (body == null) body = GetComponent<Rigidbody2D>();
+            if (hitbox == null) hitbox = GetComponent<Collider2D>();
+            if (visual == null) visual = GetComponentInChildren<SpriteRenderer>(true);
             if (visual != null)
             {
                 if (arrowSprite != null) visual.sprite = arrowSprite;

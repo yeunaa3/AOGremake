@@ -111,13 +111,7 @@ namespace AOG.Duel
 
         private void Update()
         {
-            // 1. Quét định kỳ kiểm tra các Button mới sinh ra trong UI (như modal, popup)
-            if (Time.frameCount % 10 == 0)
-            {
-                ScanAndRegisterUIButtons();
-            }
-
-            // 2. Bắt ngay lập tức sự kiện click trên UI thông qua EventSystem Raycast
+            // Bắt ngay lập tức sự kiện click trên UI thông qua EventSystem Raycast (bao gồm cả popup/modal mở sau)
             CheckPointerClick();
         }
 

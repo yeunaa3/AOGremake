@@ -1,5 +1,12 @@
 {
   "dependencies": {
+    "com.cysharp.unitask": {
+      "version": "2.5.10",
+      "depth": 1,
+      "source": "registry",
+      "dependencies": {},
+      "url": "https://package.openupm.com"
+    },
     "com.unity.2d.animation": {
       "version": "13.0.5",
       "depth": 0,
@@ -337,6 +344,52 @@
         "com.unity.modules.jsonserialize": "1.0.0"
       },
       "url": "https://packages.unity.com"
+    },
+    "com.zbase.collections.pooled": {
+      "version": "https://github.com/Zitga-Tech/ZBase.Collections.Pooled.git?path=/Packages/ZBase.Collections.Pooled",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {
+        "org.nuget.system.runtime.compilerservices.unsafe": "6.0.0"
+      },
+      "hash": "af8581913344cd2496c8004a9ec02fe1613f6ebf"
+    },
+    "com.zbase.foundation": {
+      "version": "https://github.com/Zitga-Tech/ZBase.Foundation.git?path=/Packages/ZBase.Foundation",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {
+        "org.nuget.system.runtime.compilerservices.unsafe": "6.0.0"
+      },
+      "hash": "24172d30685b8cf70d4f8db2087f2bdacd482e9a"
+    },
+    "com.zbase.foundation.pubsub": {
+      "version": "https://github.com/Zitga-Tech/ZBase.Foundation.PubSub.git?path=/Packages/ZBase.Foundation.PubSub",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {
+        "org.nuget.system.runtime.compilerservices.unsafe": "6.0.0",
+        "com.cysharp.unitask": "2.3.3",
+        "com.zbase.collections.pooled": "2.8.4",
+        "com.zbase.foundation": "1.0.5"
+      },
+      "hash": "470e6e720ee3387f6911547b97ec861a2b97ce47"
+    },
+    "com.zbase.unityscreennavigator": {
+      "version": "https://github.com/Zitga-Tech/ZBase.UnityScreenNavigator.git?path=/Packages/ZBase.UnityScreenNavigator",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {
+        "com.cysharp.unitask": "2.5.10"
+      },
+      "hash": "99b4c0bfd9ca1c0fcd4b009d303f1ec3c1208034"
+    },
+    "org.nuget.system.runtime.compilerservices.unsafe": {
+      "version": "6.0.0",
+      "depth": 0,
+      "source": "registry",
+      "dependencies": {},
+      "url": "https://package.openupm.com"
     },
     "com.unity.modules.accessibility": {
       "version": "1.0.0",

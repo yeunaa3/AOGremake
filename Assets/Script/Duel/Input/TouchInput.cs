@@ -10,8 +10,23 @@ namespace AOG.Duel
 
         public void SetLeftHeld(bool held) => leftHeld = held;
         public void SetRightHeld(bool held) => rightHeld = held;
+        public bool IsMoveHeld => leftHeld || rightHeld;
         public void PressDash() { }
         public void PressShield() { }
+
+        public bool TryPeekSkill(out int slot)
+        {
+            for (int i = 0; i < skillPressed.Length; i++)
+            {
+                if (skillPressed[i])
+                {
+                    slot = i;
+                    return true;
+                }
+            }
+            slot = -1;
+            return false;
+        }
 
         public void PressSkill(int slot)
         {

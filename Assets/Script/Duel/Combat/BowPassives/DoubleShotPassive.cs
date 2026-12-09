@@ -63,7 +63,7 @@ namespace AOG.Duel
             if (player == null || !player.Alive || leadingArrow == null) yield break;
             if (!leadingArrow.gameObject.activeInHierarchy || !leadingArrow.IsFlying || leadingArrow.IsStuckInGround) yield break;
 
-            Arrow follower = player.Pool == null ? null : player.Pool.Spawn();
+            Arrow follower = player.RentArrow();
             if (follower == null) yield break;
 
             // Nhân đôi trực tiếp từ mũi tên đang bay: Cùng vị trí, cùng góc bay, cùng quỹ đạo tiếp tục bay tới mục tiêu

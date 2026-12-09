@@ -75,8 +75,8 @@ namespace AOG.Duel
 
         private void SlowPlayerArrows(PlayerController player)
         {
-            if (player == null || player.Pool == null) return;
-            foreach (Arrow arrow in player.Pool.ActiveArrows)
+            if (player == null) return;
+            foreach (Arrow arrow in PlayerController.AllActiveArrows)
             {
                 if (arrow != null && arrow.Owner == player && arrow.IsFlying && !arrow.IsStuckInGround)
                 {
@@ -87,8 +87,8 @@ namespace AOG.Duel
 
         private void RestoreArrows(PlayerController player)
         {
-            if (player == null || player.Pool == null) return;
-            foreach (Arrow arrow in player.Pool.ActiveArrows)
+            if (player == null) return;
+            foreach (Arrow arrow in PlayerController.AllActiveArrows)
             {
                 if (arrow != null && arrow.Owner == player)
                 {

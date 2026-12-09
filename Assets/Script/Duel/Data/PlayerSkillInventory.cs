@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using AOG.Core.PubSub;
 using UnityEngine;
 
 namespace AOG.Duel
@@ -58,8 +59,6 @@ namespace AOG.Duel
 
         private readonly Dictionary<string, int> cardLevels = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, int> cardCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-        public event Action<string> InventoryChanged;
 
         private static void EnsureInstance()
         {
@@ -182,7 +181,7 @@ namespace AOG.Duel
             PlayerPrefs.SetInt(PrefKeyCardCardsPrefix + cardId, updated);
             PlayerPrefs.Save();
 
-            InventoryChanged?.Invoke(cardId);
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new CardInventoryChangedMessage(cardId), logger: WorldMessenger.QuietLogger);
 
             int lv = GetLevel(cardId);
             int req = GetRequiredCardsForLevel(lv);
@@ -225,7 +224,7 @@ namespace AOG.Duel
             PlayerPrefs.SetInt(PrefKeyCardLevelPrefix + cardId, updatedLevel);
             PlayerPrefs.Save();
 
-            InventoryChanged?.Invoke(cardId);
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new CardInventoryChangedMessage(cardId), logger: WorldMessenger.QuietLogger);
             return true;
         }
 
@@ -246,7 +245,7 @@ namespace AOG.Duel
             cardCounts[cardId] = Mathf.Max(0, amount);
             PlayerPrefs.SetInt(PrefKeyCardCardsPrefix + cardId, cardCounts[cardId]);
             PlayerPrefs.Save();
-            InventoryChanged?.Invoke(cardId);
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new CardInventoryChangedMessage(cardId), logger: WorldMessenger.QuietLogger);
         }
 
         public void SetLevel(string cardId, int level)
@@ -255,7 +254,7 @@ namespace AOG.Duel
             cardLevels[cardId] = Mathf.Clamp(level, 1, MaxLevel);
             PlayerPrefs.SetInt(PrefKeyCardLevelPrefix + cardId, cardLevels[cardId]);
             PlayerPrefs.Save();
-            InventoryChanged?.Invoke(cardId);
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new CardInventoryChangedMessage(cardId), logger: WorldMessenger.QuietLogger);
         }
 
         /// <summary>
@@ -267,7 +266,7 @@ namespace AOG.Duel
             cardLevels.Clear();
             PlayerPrefs.DeleteAll();
             PlayerPrefs.Save();
-            InventoryChanged?.Invoke(string.Empty);
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new CardInventoryChangedMessage(string.Empty), logger: WorldMessenger.QuietLogger);
         }
     }
 }

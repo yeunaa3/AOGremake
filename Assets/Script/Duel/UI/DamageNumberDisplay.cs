@@ -1,16 +1,17 @@
 using System.Collections;
 using System.Collections.Generic;
+using AOG.Core.Pool;
 using UnityEngine;
 
 namespace AOG.Duel
 {
     /// <summary>
     /// Hiển thị số sát thương nổi (Floating Damage Number) trên đầu nhân vật (cả địch lẫn ta).
-    /// Tự động biến mất sau 0.5s và sử dụng bộ số sprite TimerDigits.
+    /// Tự động trả về PoolManager sau 0.5s và sử dụng bộ số sprite TimerDigits.
     /// </summary>
     public sealed class DamageNumberDisplay : MonoBehaviour
     {
-        private static readonly List<DamageNumberDisplay> pool = new List<DamageNumberDisplay>();
+        private static GameObject templatePrefab;
         private static Sprite[] cachedSprites;
 
         [Header("Cấu hình hiển thị")]
@@ -40,18 +41,31 @@ namespace AOG.Duel
 
         private static DamageNumberDisplay GetOrCreateInstance()
         {
-            for (int i = 0; i < pool.Count; i++)
+            if (templatePrefab == null)
             {
-                if (pool[i] != null && !pool[i].gameObject.activeInHierarchy)
-                {
-                    return pool[i];
-                }
+                templatePrefab = new GameObject("DamageNumberPopup");
+                templatePrefab.SetActive(false);
+                templatePrefab.AddComponent<DamageNumberDisplay>();
+                DontDestroyOnLoad(templatePrefab);
             }
 
-            GameObject go = new GameObject("DamageNumberPopup");
-            DamageNumberDisplay display = go.AddComponent<DamageNumberDisplay>();
-            pool.Add(display);
-            return display;
+            if (PoolManager.Instance != null)
+            {
+                return PoolManager.Instance.Rent(templatePrefab, Vector3.zero, Quaternion.identity).GetComponent<DamageNumberDisplay>();
+            }
+
+            GameObject fallback = Instantiate(templatePrefab);
+            fallback.SetActive(true);
+            return fallback.GetComponent<DamageNumberDisplay>();
+        }
+
+        private void OnDisable()
+        {
+            if (activeRoutine != null)
+            {
+                StopCoroutine(activeRoutine);
+                activeRoutine = null;
+            }
         }
 
         private static void EnsureSpritesLoaded()
@@ -159,7 +173,14 @@ namespace AOG.Duel
                 yield return null;
             }
 
-            gameObject.SetActive(false);
+            if (PoolManager.HasInstance)
+            {
+                PoolManager.Instance.Return(gameObject);
+            }
+            else
+            {
+                gameObject.SetActive(false);
+            }
         }
     }
 }
