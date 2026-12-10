@@ -82,6 +82,79 @@ namespace AOG.Duel
         }
 
         private bool initialized;
+        public void ExportAllSetsSnapshot(out int activeSetIndex, out string[] bowIds, out string[][] skillIds)
+        {
+            InitializeIfNeeded();
+            activeSetIndex = activeSkillSet;
+            bowIds = new string[MaxSkillSets];
+            skillIds = new string[MaxSkillSets][];
+
+            for (int setIndex = 0; setIndex < MaxSkillSets; setIndex++)
+            {
+                BowData bow = GetBowForSet(setIndex);
+                bowIds[setIndex] = bow != null ? (!string.IsNullOrEmpty(bow.BowId) ? bow.BowId : bow.name) : string.Empty;
+
+                SkillData[] setSkills = GetSkillsForSet(setIndex);
+                string[] ids = new string[5];
+                for (int slot = 0; slot < 5; slot++)
+                {
+                    SkillData sk = setSkills != null && slot < setSkills.Length ? setSkills[slot] : null;
+                    ids[slot] = sk != null ? (!string.IsNullOrEmpty(sk.SkillId) ? sk.SkillId : sk.name) : string.Empty;
+                }
+                skillIds[setIndex] = ids;
+            }
+        }
+
+        public void ApplyCloudLoadout(int cloudActiveSet, string[] bowIds, string[][] skillIds)
+        {
+            InitializeIfNeeded();
+            if (database == null) return;
+
+            for (int setIndex = 0; setIndex < MaxSkillSets; setIndex++)
+            {
+                if (bowIds != null && setIndex < bowIds.Length && !string.IsNullOrEmpty(bowIds[setIndex]))
+                {
+                    BowData bow = database.FindBow(bowIds[setIndex]);
+                    if (bow != null)
+                    {
+                        string id = !string.IsNullOrEmpty(bow.BowId) ? bow.BowId : bow.name;
+                        PlayerPrefs.SetString($"{PrefKeyBowSetPrefix}{setIndex}", id);
+                    }
+                }
+
+                if (skillIds != null && setIndex < skillIds.Length && skillIds[setIndex] != null)
+                {
+                    string[] ids = skillIds[setIndex];
+                    for (int slot = 0; slot < 5; slot++)
+                    {
+                        if (slot >= ids.Length || string.IsNullOrEmpty(ids[slot])) continue;
+                        SkillData sk = database.FindSkill(ids[slot]);
+                        if (sk != null)
+                        {
+                            string id = !string.IsNullOrEmpty(sk.SkillId) ? sk.SkillId : sk.name;
+                            PlayerPrefs.SetString($"{PrefKeySkillSetPrefix}{setIndex}_Slot_{slot}", id);
+                        }
+                    }
+                }
+            }
+
+            activeSkillSet = Mathf.Clamp(cloudActiveSet, 0, MaxSkillSets - 1);
+            PlayerPrefs.SetInt(PrefKeyActiveSet, activeSkillSet);
+
+            equippedBow = GetBowForSet(activeSkillSet);
+            if (equippedBow != null)
+            {
+                PlayerPrefs.SetString(PrefKeyBow, !string.IsNullOrEmpty(equippedBow.BowId) ? equippedBow.BowId : equippedBow.name);
+            }
+            PlayerPrefs.Save();
+
+            LoadSkillsForActiveSet();
+
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new ActiveSkillSetChangedMessage(activeSkillSet), logger: WorldMessenger.QuietLogger);
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new BowChangedMessage(equippedBow), logger: WorldMessenger.QuietLogger);
+            WorldMessenger.Publisher.Scope<LoadoutScope>().Publish(new LoadoutChangedMessage(), logger: WorldMessenger.QuietLogger);
+        }
+
         public void InitializeIfNeeded()
         {
             if (initialized) return;

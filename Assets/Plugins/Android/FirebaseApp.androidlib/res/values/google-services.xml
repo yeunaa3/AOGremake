@@ -1,9 +1,11 @@
 <?xml version='1.0' encoding='utf-8'?>
-<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@string/gcm_defaultSenderId,@string/google_storage_bucket,@string/project_id,@string/google_api_key,@string/google_crash_reporting_api_key,@string/google_app_id">
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@string/gcm_defaultSenderId,@string/google_storage_bucket,@string/project_id,@string/google_api_key,@string/google_crash_reporting_api_key,@string/google_app_id,@string/default_android_client_id,@string/default_web_client_id">
   <string name="gcm_defaultSenderId" translatable="false">221471921502</string>
   <string name="google_storage_bucket" translatable="false">aog-remake.firebasestorage.app</string>
   <string name="project_id" translatable="false">aog-remake</string>
   <string name="google_api_key" translatable="false">AIzaSyBtJuLrTTkVNJZBO7BnG5o-CLN-_GhsuMg</string>
   <string name="google_crash_reporting_api_key" translatable="false">AIzaSyBtJuLrTTkVNJZBO7BnG5o-CLN-_GhsuMg</string>
   <string name="google_app_id" translatable="false">1:221471921502:android:d71cafe3d11b160fffabcf</string>
+  <string name="default_android_client_id" translatable="false">221471921502-0d7v088icgs25njlmhl1igh4abdf3cf5.apps.googleusercontent.com</string>
+  <string name="default_web_client_id" translatable="false">221471921502-cs5utkudhpa5148j5iie5moeb67idatb.apps.googleusercontent.com</string>
 </resources>

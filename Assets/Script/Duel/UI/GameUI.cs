@@ -134,7 +134,7 @@ namespace AOG.Duel
             {
                 ReturnToMenu();
             }
-            else
+            else if (PauseHudButton.IsPauseAllowed())
             {
                 WorldMessenger.Publisher.Scope<UIScope>()
                     .Publish(new ShowModalMessage(PauseHudButton.SettingsModalResourceKey, true), logger: WorldMessenger.QuietLogger);

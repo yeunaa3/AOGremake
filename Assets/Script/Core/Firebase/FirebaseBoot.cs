@@ -1,4 +1,6 @@
+using System;
 using Firebase;
+using Firebase.Crashlytics;
 using Firebase.Extensions;
 using UnityEngine;
 
@@ -11,6 +13,7 @@ namespace AOG.Core.FirebaseService
     {
         public static FirebaseBoot Instance { get; private set; }
         public static bool IsReady => Instance != null && Instance.isReady;
+        public static event Action OnFirebaseReady;
 
         private static bool _isQuitting;
 
@@ -23,12 +26,21 @@ namespace AOG.Core.FirebaseService
             {
                 Instance = existing;
                 DontDestroyOnLoad(existing.gameObject);
+                existing.EnsureGameService();
                 return;
             }
 
             GameObject go = new GameObject("FirebaseBoot");
-            go.AddComponent<FirebaseBoot>();
-            go.AddComponent<FirebasePracticeLab>();
+            FirebaseBoot boot = go.AddComponent<FirebaseBoot>();
+            boot.EnsureGameService();
+        }
+
+        private void EnsureGameService()
+        {
+            if (GetComponent<FirebaseGameService>() == null)
+            {
+                gameObject.AddComponent<FirebaseGameService>();
+            }
         }
 
         [Header("Trang Thai Firebase (Xem truc tiep khi Play)")]
@@ -48,6 +60,7 @@ namespace AOG.Core.FirebaseService
 
             Instance = this;
             DontDestroyOnLoad(gameObject);
+            EnsureGameService();
         }
 
         private void Start()
@@ -64,7 +77,10 @@ namespace AOG.Core.FirebaseService
                     isReady = true;
                     appName = app.Name;
                     projectId = app.Options != null ? app.Options.ProjectId : string.Empty;
+                    Crashlytics.IsCrashlyticsCollectionEnabled = true;
+                    Crashlytics.ReportUncaughtExceptionsAsFatal = true;
                     Debug.Log($"<color=green>[Firebase] Ket noi thanh cong! App={appName}, ProjectId={projectId}</color>");
+                    OnFirebaseReady?.Invoke();
                 }
                 else
                 {

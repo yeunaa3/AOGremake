@@ -19,6 +19,9 @@ namespace AOG.Duel
         public const string ArenaMap1Key = "Gameplay/Arena_Map1";
         public const string ArenaMap2Key = "Gameplay/Arena_Map2";
 
+        /// <summary>Thời gian tối thiểu màn Loading hiện trên màn hình để không bị chớp nháy.</summary>
+        private const float MinLoadingSeconds = 1.2f;
+
         private static StageController _singleton;
         private static bool _isQuitting;
 
@@ -38,6 +41,7 @@ namespace AOG.Duel
         private GameObject _currentArenaInstance;
         private bool _isTransitioning;
         private bool _suppressAutoBoot;
+        private float _lastAppliedAspect = -1f;
 
         public int CurrentMapIndex { get; private set; }
         public string CurrentArenaResourceKey { get; private set; } = string.Empty;
@@ -152,6 +156,9 @@ namespace AOG.Duel
             try
             {
                 Time.timeScale = 1f;
+
+                // Màn Loading che toàn bộ quá trình dọn Menu và dựng đấu trường.
+                await LoadingOverlay.ShowAsync();
                 LobbyCharacterStage.SetStageActive(false);
 
                 if (UIManager.HasInstance)
@@ -171,6 +178,7 @@ namespace AOG.Duel
                 {
                     Debug.LogError($"[StageController] Không tìm thấy prefab đấu trường '{arenaKey}' trong Resources/!");
                     LobbyCharacterStage.SetStageActive(true);
+                    await LoadingOverlay.HideAsync(0f);
                     return;
                 }
 
@@ -178,6 +186,11 @@ namespace AOG.Duel
                 CurrentArenaResourceKey = arenaKey;
                 _currentArenaInstance = Instantiate(prefab, Vector3.zero, Quaternion.identity);
                 _currentArenaInstance.name = mapIndex == 2 ? "Arena_Map2" : "Arena_Map1";
+                ResetMainCamera(); // ap dung lai offset camera cho arena vua tao
+
+                // Chờ GameManager trong arena khởi động xong (1 khung hình) rồi mới gỡ màn Loading.
+                await UniTask.Yield();
+                await LoadingOverlay.HideAsync(MinLoadingSeconds);
             }
             finally
             {
@@ -193,6 +206,9 @@ namespace AOG.Duel
             {
                 Time.timeScale = 1f;
 
+                // Từ trận về Menu thì hiện màn Loading; từ StartScreen vào Menu thì không.
+                if (stopArena) await LoadingOverlay.ShowAsync();
+
                 if (UIManager.HasInstance)
                 {
                     await UIManager.Instance.HideAllModalsAsync(false);
@@ -202,6 +218,12 @@ namespace AOG.Duel
 
                 if (stopArena)
                 {
+                    // Rời trận PVP Online (nếu có): ngắt phòng để đối thủ biết và không còn gói tin gửi vào arena đã hủy.
+                    if (OnlineMatchService.HasInstance)
+                    {
+                        OnlineMatchService.Instance.LeaveRoomAndReset();
+                    }
+
                     UnloadCurrentArenaInternal();
                     await UniTask.Yield();
                 }
@@ -217,6 +239,12 @@ namespace AOG.Duel
                 WorldMessenger.Publisher.Scope<UIScope>().Publish(
                     new ShowScreenMessage(MenuScreen.ResourceKey, null, playAnimation: false, loadAsync: false),
                     logger: WorldMessenger.QuietLogger);
+
+                if (stopArena)
+                {
+                    await UniTask.Yield();
+                    await LoadingOverlay.HideAsync(MinLoadingSeconds);
+                }
             }
             finally
             {
@@ -243,6 +271,15 @@ namespace AOG.Duel
             }
         }
 
+        private void LateUpdate()
+        {
+            Camera cam = mainCamera != null ? mainCamera : Camera.main;
+            if (cam != null && cam.orthographic && !Mathf.Approximately(cam.aspect, _lastAppliedAspect))
+            {
+                ApplyResponsiveOrthoSize(cam);
+            }
+        }
+
         private void ResetMainCamera()
         {
             Camera cam = mainCamera != null ? mainCamera : Camera.main;
@@ -251,8 +288,32 @@ namespace AOG.Duel
             cam.transform.position = new Vector3(0f, 0f, -10f);
             cam.transform.rotation = Quaternion.identity;
             cam.orthographic = true;
-            cam.orthographicSize = 5f;
             cam.backgroundColor = Color.black;
+            ApplyResponsiveOrthoSize(cam);
+        }
+
+        private void ApplyResponsiveOrthoSize(Camera cam)
+        {
+            if (cam == null || cam.aspect <= 0.01f) return;
+            _lastAppliedAspect = cam.aspect;
+            const float referenceAspect = 16f / 9f;
+            const float referenceOrthoSize = 5f;
+            // Man hinh dien thoai dai (19:9, 20:9, 21:9) rong hon map 16:9 (17.78 don vi),
+            // nen co orthoSize theo ti le ngang de dau truong phu tran vien khong bi vien den 2 ben.
+            cam.orthographicSize = cam.aspect > referenceAspect
+                ? referenceOrthoSize * (referenceAspect / cam.aspect)
+                : referenceOrthoSize;
+
+            // Khi co orthoSize, canh duoi cua khung nhin bi keo len -> platform tut xuong sat day man hinh
+            // va bi cac nut dieu khien che mat. Dich camera xuong de canh duoi van o -referenceOrthoSize
+            // (nhu man 16:9), platform nho do se nam cao hon tren man hinh.
+            // Chi ap dung khi dang co arena; o Lobby giu camera o goc toa do.
+            float yOffset = _currentArenaInstance != null
+                ? cam.orthographicSize - referenceOrthoSize
+                : 0f;
+            Vector3 camPos = cam.transform.position;
+            camPos.y = yOffset;
+            cam.transform.position = camPos;
         }
 
         private void SetupMenuMusic()

@@ -56,6 +56,9 @@ namespace AOG.Duel
         [Tooltip("Thời gian trễ (giây) sau khi gọi trigger High trước khi cột sáng xuất hiện. Kéo thanh trượt để chỉnh nhanh hay chậm (ví dụ 0.5s - 1.2s).")]
         [SerializeField, Range(0f, 3f)] private float highBeamDelay = 1.0f;
 
+        /// <summary>Báo lệnh điều khiển vừa đọc được mỗi khung hình (PVP Online dùng để gửi lệnh sang máy đối thủ).</summary>
+        public event System.Action<InputCmd> CommandRead;
+
         public int Team => team;
         public PlayerController Enemy { get; private set; }
         public PlayerStats Stats => stats;
@@ -157,6 +160,7 @@ namespace AOG.Duel
                 cmd.Skill4Pressed |= next.Skill4Pressed;
                 cmd.Skill5Pressed |= next.Skill5Pressed;
             }
+            CommandRead?.Invoke(cmd);
             bool usingSkill = action.State == ActionState.UsingSkill;
             // Cho phép nhận cmd.Move khi đang channeling (như Rest) để move.WantsMove kích hoạt và ngắt chiêu
             float direction = CanMove && (!usingSkill || action.IsChanneling) ? cmd.Move : 0f;

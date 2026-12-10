@@ -12,7 +12,20 @@
           "package_name": "aog.realjcd.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "221471921502-0d7v088icgs25njlmhl1igh4abdf3cf5.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "aog.realjcd.app",
+            "certificate_hash": "1a905263126b346fc992bd7432e11755cb300734"
+          }
+        },
+        {
+          "client_id": "221471921502-cs5utkudhpa5148j5iie5moeb67idatb.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyBtJuLrTTkVNJZBO7BnG5o-CLN-_GhsuMg"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "221471921502-cs5utkudhpa5148j5iie5moeb67idatb.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

@@ -24,6 +24,7 @@ namespace AOG.Duel
             if (pauseButton == null) pauseButton = GetComponent<Button>();
             if (pauseButton != null)
             {
+                RoundIconButton.Apply(pauseButton, 64f, 1.0f);
                 pauseButton.onClick.AddListener(HandlePauseClicked);
             }
 
@@ -38,9 +39,12 @@ namespace AOG.Duel
 
         private void OnMatchStateChanged(MatchStateChangedMessage msg)
         {
-            bool visible = msg.State == GameState.Countdown || msg.State == GameState.Playing;
+            bool visible = (msg.State == GameState.Countdown || msg.State == GameState.Playing) && IsPauseAllowed();
             gameObject.SetActive(visible);
         }
+
+        /// <summary>PVP (1 máy hoặc online) phải đánh đến cùng nên không có nút Dừng; PVE và Tutorial thì có.</summary>
+        public static bool IsPauseAllowed() => !GameModeManager.IsPVP && !GameModeManager.IsOnline;
 
         private static void HandlePauseClicked()
         {

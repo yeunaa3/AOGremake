@@ -1,0 +1,11 @@
+<linker>
+  <assembly fullname="Firebase.App" preserve="all"/>
+  <assembly fullname="Firebase.Auth" preserve="all"/>
+  <assembly fullname="Firebase.Crashlytics" preserve="all"/>
+  <assembly fullname="Firebase.Firestore" preserve="all"/>
+  <assembly fullname="Firebase.RemoteConfig" preserve="all"/>
+  <assembly fullname="mscorlib">
+    <type fullname="System.Collections.Generic.Dictionary`2" preserve="all"/>
+    <type fullname="System.Collections.Generic.List`1" preserve="all"/>
+  </assembly>
+</linker>

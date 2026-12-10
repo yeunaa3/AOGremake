@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using AOG.Core.Assets;
+using AOG.Core.FirebaseService;
 using AOG.Core.Pool;
 using AOG.Core.PubSub;
 using AOG.Core.UI;
@@ -56,6 +57,7 @@ namespace AOG.Duel
         private Coroutine countdownRoutine;
         private ISubscription audioSettingsSub;
         private BattleHudScreen activeBattleHud;
+        private float activeMatchDuration;
 
         public GameState State { get; private set; } = GameState.Waiting;
         public PlayerController PlayerOne => playerOne;
@@ -68,12 +70,30 @@ namespace AOG.Duel
         {
             audioSettingsSub?.Dispose();
             audioSettingsSub = WorldMessenger.Subscriber.Scope<SettingsScope>().Subscribe<AudioSettingsChangedMessage>(HandleAudioSettingsChanged);
+            FirebaseGameService.OnCloudDataUpdated -= HandleCloudDataUpdated;
+            FirebaseGameService.OnCloudDataUpdated += HandleCloudDataUpdated;
         }
 
         private void OnDisable()
         {
             audioSettingsSub?.Dispose();
             audioSettingsSub = null;
+            FirebaseGameService.OnCloudDataUpdated -= HandleCloudDataUpdated;
+        }
+
+        private void HandleCloudDataUpdated()
+        {
+            if (State != GameState.Countdown || GameModeManager.IsTutorial) return;
+            if (!FirebaseGameService.HasInstance || !FirebaseGameService.Instance.HasFetchedRemoteConfig) return;
+
+            float remoteDuration = FirebaseGameService.Instance.RemoteMatchDuration;
+            if (remoteDuration > 0f && !Mathf.Approximately(activeMatchDuration, remoteDuration))
+            {
+                activeMatchDuration = remoteDuration;
+                MatchTimeRemaining = activeMatchDuration;
+                WorldMessenger.Publisher.Scope<GameplayScope>().Publish(new MatchTimeChangedMessage(MatchTimeRemaining), logger: WorldMessenger.QuietLogger);
+                Debug.Log($"[GameManager] Cap nhat match_duration tu Firebase Remote Config trong Countdown: {activeMatchDuration}s");
+            }
         }
 
         private bool IsMap2Arena()
@@ -154,13 +174,159 @@ namespace AOG.Duel
         private void Update()
         {
             if (GameModeManager.IsTutorial) return;
-            if (State != GameState.Playing || matchDuration <= 0f) return;
+            if (State != GameState.Playing || activeMatchDuration <= 0f) return;
 
             MatchTimeRemaining = Mathf.Max(0f, MatchTimeRemaining - Time.deltaTime);
             WorldMessenger.Publisher.Scope<GameplayScope>().Publish(new MatchTimeChangedMessage(MatchTimeRemaining), logger: WorldMessenger.QuietLogger);
             if (MatchTimeRemaining <= 0f)
             {
+                if (GameModeManager.IsOnline)
+                {
+                    HandleOnlineTimeUp();
+                }
+                else
+                {
+                    FinishByTimeLimit();
+                }
+            }
+        }
+
+        // ================== PVP Online ==================
+
+        private const float OnlineTimeUpGraceSeconds = 3f;
+        private float onlineTimeUpWait;
+
+        /// <summary>
+        /// Hết giờ trong trận online: chủ phòng so máu rồi báo kết quả cho khách. Khách chờ kết quả đó,
+        /// nếu quá 3 giây không thấy thì tự tính để không bị treo.
+        /// </summary>
+        private void HandleOnlineTimeUp()
+        {
+            OnlineMatchService net = OnlineMatchService.Instance;
+            if (net != null && net.IsHost)
+            {
+                int hp1 = playerOne.Stats.Hp;
+                int hp2 = playerTwo.Stats.Hp;
+                int result = hp1 > hp2 ? 1 : (hp2 > hp1 ? 2 : 0);
+                net.SendTimeUp(result);
                 FinishByTimeLimit();
+                return;
+            }
+
+            onlineTimeUpWait += Time.deltaTime;
+            if (onlineTimeUpWait >= OnlineTimeUpGraceSeconds)
+            {
+                FinishByTimeLimit();
+            }
+        }
+
+        /// <summary>Khách nhận kết quả hết giờ từ chủ phòng (winner = null nghĩa là hòa).</summary>
+        public void FinishOnlineByTimeUp(PlayerController winner)
+        {
+            if (State != GameState.Playing) return;
+            FinishMatch(winner);
+        }
+
+        /// <summary>Đối thủ thoát giữa trận: mình thắng. Nếu trận chưa bắt đầu thì về Menu.</summary>
+        public void HandleOnlineOpponentLeft()
+        {
+            if (State == GameState.Finished) return;
+
+            if (State == GameState.Playing || State == GameState.Countdown)
+            {
+                if (countdownRoutine != null)
+                {
+                    StopCoroutine(countdownRoutine);
+                    countdownRoutine = null;
+                }
+                FinishMatch(playerOne);
+                return;
+            }
+
+            ReturnToMenuFromOnline();
+        }
+
+        /// <summary>Mình mất kết nối: không còn trận để chơi nữa, về Menu.</summary>
+        public void HandleOnlineConnectionLost()
+        {
+            if (State == GameState.Finished) return;
+            ReturnToMenuFromOnline();
+        }
+
+        private static void ReturnToMenuFromOnline()
+        {
+            StageController stage = StageController.HasInstance
+                ? StageController.Instance
+                : StageController.EnsureRuntimeInstance(bootStartScreen: false);
+            stage.ReturnToMenu();
+        }
+
+        private void ConfigureOnlineMatch(PlayerController local, PlayerController remote)
+        {
+            if (remote == null) return;
+
+            OnlineMatchService net = OnlineMatchService.Instance;
+            OnlineLoadout opponent = net != null ? net.Opponent : null;
+
+            // 1. Nhân vật đối thủ chỉ là "bóng": tắt Bot/phím, máu do máy đối thủ gửi sang.
+            Bot bot = remote.GetComponent<Bot>();
+            if (bot != null) bot.enabled = false;
+            KeyInput key = remote.GetComponent<KeyInput>();
+            if (key != null) key.enabled = false;
+
+            remote.Stats.SetRemoteProxy(true);
+            local.Stats.SetRemoteProxy(false);
+
+            NetworkInput netInput = remote.GetComponent<NetworkInput>();
+            if (netInput == null) netInput = remote.gameObject.AddComponent<NetworkInput>();
+            netInput.enabled = true;
+            netInput.ClearAll();
+            remote.RefreshInputs();
+
+            // 2. Trang bị và skin của đối thủ theo dữ liệu họ gửi.
+            if (opponent != null)
+            {
+                ApplyOpponentLoadout(remote, opponent);
+            }
+
+            // 3. Bộ đồng bộ vị trí / máu / chết.
+            OnlineMatchSync sync = GetComponent<OnlineMatchSync>();
+            if (sync == null) sync = gameObject.AddComponent<OnlineMatchSync>();
+            sync.Initialize(this, local, remote, netInput, net);
+
+            Debug.Log($"[GameManager] PVP Online: đối thủ = {(opponent != null ? opponent.Name : "?")}");
+        }
+
+        private static void ApplyOpponentLoadout(PlayerController remote, OnlineLoadout opponent)
+        {
+            LoadoutDatabase db = PlayerLoadoutManager.HasInstance ? PlayerLoadoutManager.Instance.Database : null;
+            if (db == null) db = AssetLoader.Load<LoadoutDatabase>("LoadoutDatabase");
+
+            if (db != null)
+            {
+                BowData bow = db.FindBow(opponent.BowId);
+                if (bow == null) bow = db.DefaultBow;
+                if (bow != null && remote.Gear != null) remote.Gear.EquipBow(bow);
+
+                var skills = new SkillData[5];
+                for (int i = 0; i < skills.Length; i++)
+                {
+                    string id = opponent.SkillIds != null && i < opponent.SkillIds.Length ? opponent.SkillIds[i] : null;
+                    SkillData skill = db.FindSkill(id);
+                    if (skill == null && db.DefaultSkills != null && i < db.DefaultSkills.Count) skill = db.DefaultSkills[i];
+                    skills[i] = skill;
+                }
+                if (remote.Action != null) remote.Action.SetSkills(skills);
+            }
+
+            CharacterSkinDatabase skinDb = CharacterSkinManager.HasInstance && CharacterSkinManager.Instance.Database != null
+                ? CharacterSkinManager.Instance.Database
+                : AssetLoader.Load<CharacterSkinDatabase>("CharacterSkinDatabase");
+            if (skinDb != null && skinDb.Skins != null && skinDb.Skins.Count > 0)
+            {
+                int index = Mathf.Clamp(opponent.SkinIndex, 0, skinDb.Skins.Count - 1);
+                CharacterSkinData skin = skinDb.Skins[index];
+                if (skin != null) CharacterSkinManager.ApplySkin(remote.gameObject, skin);
             }
         }
 
@@ -188,7 +354,18 @@ namespace AOG.Duel
             playerOne.LookAtEnemy();
             playerTwo.LookAtEnemy();
             Winner = null;
-            MatchTimeRemaining = matchDuration;
+            activeMatchDuration = matchDuration;
+            if (!GameModeManager.IsTutorial && FirebaseGameService.HasInstance)
+            {
+                if (FirebaseGameService.Instance.HasFetchedRemoteConfig &&
+                    FirebaseGameService.Instance.RemoteMatchDuration > 0f)
+                {
+                    activeMatchDuration = FirebaseGameService.Instance.RemoteMatchDuration;
+                    Debug.Log($"[GameManager] Ap dung match_duration tu Firebase Remote Config: {activeMatchDuration}s");
+                }
+                FirebaseGameService.Instance.RefreshRemoteConfig(3f);
+            }
+            MatchTimeRemaining = activeMatchDuration;
             WorldMessenger.Publisher.Scope<GameplayScope>().Publish(new MatchTimeChangedMessage(MatchTimeRemaining), logger: WorldMessenger.QuietLogger);
 
             if (bgmSource != null && !bgmSource.isPlaying)
@@ -208,6 +385,19 @@ namespace AOG.Duel
                 return;
             }
 
+            if (GameModeManager.IsOnline && OnlineMatchService.HasInstance)
+            {
+                // Chờ cả 2 máy dựng xong đấu trường rồi mới cùng đếm ngược.
+                onlineTimeUpWait = 0f;
+                SetState(GameState.Waiting);
+                OnlineMatchService.Instance.ReportArenaReady(() =>
+                {
+                    if (this == null) return;
+                    countdownRoutine = StartCoroutine(CountdownRoutine());
+                });
+                return;
+            }
+
             countdownRoutine = StartCoroutine(CountdownRoutine());
         }
 
@@ -215,6 +405,12 @@ namespace AOG.Duel
         {
             if (GameModeManager.IsTutorial) return;
             if (State != GameState.Playing) return;
+
+            // PVP Online: nhân vật của mình chết thì báo cho đối thủ biết để họ kết thúc trận cùng lúc.
+            if (GameModeManager.IsOnline && deadCharacter == playerOne && OnlineMatchService.HasInstance)
+            {
+                OnlineMatchService.Instance.SendDied();
+            }
 
             PlayerController winner = deadCharacter == playerOne ? playerTwo : playerOne;
             if (!playerOne.Stats.Alive && !playerTwo.Stats.Alive)
@@ -236,6 +432,9 @@ namespace AOG.Duel
 
         private IEnumerator CountdownRoutine()
         {
+            // Đợi màn Loading gỡ xong để người chơi thấy đủ cả đếm ngược.
+            while (LoadingOverlay.IsBusy) yield return null;
+
             SetState(GameState.Countdown);
             CountdownRemaining = countdownDuration;
             WorldMessenger.Publisher.Scope<GameplayScope>().Publish(new MatchCountdownChangedMessage(CountdownRemaining), logger: WorldMessenger.QuietLogger);
@@ -346,8 +545,12 @@ namespace AOG.Duel
             playerOne.Setup(this, playerTwo, 0);
             playerTwo.Setup(this, playerOne, 1);
 
-            // Phân biệt chế độ PVP (2 người chơi trên cùng máy), Tutorial (hướng dẫn) và PVE (đấu với Máy)
-            if (GameModeManager.IsPVP)
+            // Phân biệt chế độ PVP Online (2 máy), PVP (2 người cùng máy), Tutorial (hướng dẫn) và PVE (đấu với Máy)
+            if (GameModeManager.IsOnline)
+            {
+                ConfigureOnlineMatch(playerOne, playerTwo);
+            }
+            else if (GameModeManager.IsPVP)
             {
                 ConfigureLocalPVP(playerOne, playerTwo);
             }

@@ -1,8 +1,11 @@
 using System.Collections;
 using System.Collections.Generic;
+using AOG.Core.FirebaseService;
 using AOG.Core.PubSub;
 using AOG.Core.UI;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.Video;
@@ -70,6 +73,15 @@ namespace AOG.Duel
         private RenderTexture _rtC;
         private readonly List<ISubscription> _audioSubs = new();
 
+        private RectTransform _googlePanelRect;
+        private Button _googleSignInButton;
+        private TMP_Text _googleButtonLabel;
+        private TMP_Text _googleStatusLabel;
+        private bool _isGoogleSignInBusy;
+        private bool _hasCustomStatusMessage;
+        private string _customStatusMessage;
+        private bool _customStatusSuccess;
+
         public override void OnShow()
         {
             base.OnShow();
@@ -77,6 +89,8 @@ namespace AOG.Duel
             QualitySettings.vSyncCount = 0;
 
             BindButtonAndEvents();
+            EnsureGoogleSignInOverlay();
+            UpdateGoogleOverlayVisibility(false);
             SetupRenderTextures();
             SetupVideoPlayers();
             SetupAudio();
@@ -91,6 +105,8 @@ namespace AOG.Duel
         {
             StopAllCoroutines();
             ClearAudioSubscriptions();
+            FirebaseGameService.OnCloudDataUpdated -= RefreshGoogleOverlay;
+            UpdateGoogleOverlayVisibility(false);
             StopAllPlayback();
             ReleaseAllRenderTextures();
             base.OnHide();
@@ -120,6 +136,9 @@ namespace AOG.Duel
             ClearAudioSubscriptions();
             var sub = WorldMessenger.Subscriber.Scope<SettingsScope>();
             _audioSubs.Add(sub.Subscribe<AudioSettingsChangedMessage>((AudioSettingsChangedMessage _) => ApplyMusicVolume()));
+
+            FirebaseGameService.OnCloudDataUpdated -= RefreshGoogleOverlay;
+            FirebaseGameService.OnCloudDataUpdated += RefreshGoogleOverlay;
         }
 
         private void ClearAudioSubscriptions()
@@ -333,11 +352,14 @@ namespace AOG.Duel
                 }
                 playerA.Play();
 
-                // Let Video 1 render smoothly before preparing playerB/playerC decoders.
-                float warmup = 0f;
-                while (_currentPhase == Phase.Video1 && warmup < 0.5f)
+                // Chỉ giữ MỘT bộ giải mã video chạy tại một thời điểm: giải mã song song 2-3 video là nguyên nhân gây giật,
+                // nhất là trên điện thoại. Video 2 chỉ được chuẩn bị khi Video 1 sắp hết (còn ~1.5s);
+                // Video 3 chỉ được chuẩn bị khi người chơi bấm bắt đầu (xem PlayVideo3AndShowRoutine).
+                const float PrepareNextLeadSeconds = 1.5f;
+                while (_currentPhase == Phase.Video1 && playerA != null)
                 {
-                    warmup += Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+                    double length = playerA.length;
+                    if (length > 0.1 && length - playerA.time <= PrepareNextLeadSeconds) break;
                     yield return null;
                 }
             }
@@ -352,13 +374,6 @@ namespace AOG.Duel
             if (playerB != null && video2 != null && !playerB.isPrepared && !_playerBFailed)
             {
                 yield return PrepareWithTimeout(playerB, 8f, () => _playerBFailed);
-            }
-
-            if (_currentPhase != Phase.Video1) yield break;
-
-            if (playerC != null && video3 != null && !playerC.isPrepared && !_playerCFailed)
-            {
-                yield return PrepareWithTimeout(playerC, 8f, () => _playerCFailed);
             }
         }
 
@@ -459,6 +474,251 @@ namespace AOG.Duel
             if (canvasGroupA != null) canvasGroupA.alpha = showA ? 1f : 0f;
             if (canvasGroupB != null) canvasGroupB.alpha = showB ? 1f : 0f;
             if (canvasGroupC != null) canvasGroupC.alpha = showC ? 1f : 0f;
+            UpdateGoogleOverlayVisibility(showB && _currentPhase == Phase.Video2);
+        }
+
+        private void EnsureGoogleSignInOverlay()
+        {
+            if (_googlePanelRect != null)
+            {
+                RefreshGoogleOverlay();
+                return;
+            }
+
+            if (pressToStartUI != null)
+            {
+                RectTransform ptsRect = pressToStartUI.transform as RectTransform;
+                if (ptsRect != null && ptsRect.anchoredPosition.y < -350f)
+                {
+                    ptsRect.anchoredPosition = new Vector2(ptsRect.anchoredPosition.x, -310f);
+                }
+            }
+
+            GameObject panelObj = new GameObject("GoogleAuthOverlay", typeof(RectTransform));
+            panelObj.transform.SetParent(transform, false);
+            panelObj.transform.SetAsLastSibling();
+
+            _googlePanelRect = panelObj.GetComponent<RectTransform>();
+            _googlePanelRect.anchorMin = new Vector2(0.5f, 0.5f);
+            _googlePanelRect.anchorMax = new Vector2(0.5f, 0.5f);
+            _googlePanelRect.anchoredPosition = new Vector2(0f, -425f);
+            _googlePanelRect.sizeDelta = new Vector2(440f, 108f);
+
+            // Nut trang Continue with Google
+            GameObject btnObj = new GameObject("ContinueWithGoogleBtn", typeof(RectTransform), typeof(Image), typeof(Button));
+            btnObj.transform.SetParent(_googlePanelRect, false);
+            RectTransform btnRect = btnObj.GetComponent<RectTransform>();
+            btnRect.anchorMin = new Vector2(0.5f, 1f);
+            btnRect.anchorMax = new Vector2(0.5f, 1f);
+            btnRect.pivot = new Vector2(0.5f, 1f);
+            btnRect.anchoredPosition = Vector2.zero;
+            btnRect.sizeDelta = new Vector2(410f, 60f);
+
+            Image btnImg = btnObj.GetComponent<Image>();
+            btnImg.color = Color.white;
+
+            Outline outline = btnObj.AddComponent<Outline>();
+            outline.effectColor = new Color(0f, 0f, 0f, 0.45f);
+            outline.effectDistance = new Vector2(2f, -2f);
+
+            _googleSignInButton = btnObj.GetComponent<Button>();
+            _googleSignInButton.targetGraphic = btnImg;
+            _googleSignInButton.onClick.AddListener(HandleContinueWithGoogleClicked);
+
+            // Huy hieu chu G mau Google ben trai
+            GameObject badgeObj = new GameObject("GoogleBadge", typeof(RectTransform), typeof(Image));
+            badgeObj.transform.SetParent(btnRect, false);
+            RectTransform badgeRect = badgeObj.GetComponent<RectTransform>();
+            badgeRect.anchorMin = new Vector2(0f, 0.5f);
+            badgeRect.anchorMax = new Vector2(0f, 0.5f);
+            badgeRect.pivot = new Vector2(0f, 0.5f);
+            badgeRect.anchoredPosition = new Vector2(14f, 0f);
+            badgeRect.sizeDelta = new Vector2(36f, 36f);
+            Image badgeImg = badgeObj.GetComponent<Image>();
+            badgeImg.color = new Color(0.11f, 0.45f, 0.91f, 1f);
+            badgeImg.raycastTarget = false;
+
+            GameObject gTxtObj = new GameObject("G", typeof(RectTransform));
+            gTxtObj.transform.SetParent(badgeRect, false);
+            RectTransform gRt = gTxtObj.GetComponent<RectTransform>();
+            gRt.anchorMin = Vector2.zero;
+            gRt.anchorMax = Vector2.one;
+            gRt.offsetMin = Vector2.zero;
+            gRt.offsetMax = Vector2.zero;
+            TextMeshProUGUI gTmp = gTxtObj.AddComponent<TextMeshProUGUI>();
+            gTmp.text = "G";
+            gTmp.fontSize = 24f;
+            gTmp.fontStyle = FontStyles.Bold;
+            gTmp.alignment = TextAlignmentOptions.Center;
+            gTmp.color = Color.white;
+            gTmp.raycastTarget = false;
+
+            // Chu Continue with Google
+            GameObject lblObj = new GameObject("Label", typeof(RectTransform));
+            lblObj.transform.SetParent(btnRect, false);
+            RectTransform lblRt = lblObj.GetComponent<RectTransform>();
+            lblRt.anchorMin = Vector2.zero;
+            lblRt.anchorMax = Vector2.one;
+            lblRt.offsetMin = new Vector2(56f, 0f);
+            lblRt.offsetMax = new Vector2(-12f, 0f);
+            _googleButtonLabel = lblObj.AddComponent<TextMeshProUGUI>();
+            _googleButtonLabel.enableAutoSizing = true;
+            _googleButtonLabel.fontSizeMin = 15f;
+            _googleButtonLabel.fontSizeMax = 24f;
+            _googleButtonLabel.fontSize = 24f;
+            _googleButtonLabel.fontStyle = FontStyles.Bold;
+            _googleButtonLabel.textWrappingMode = TextWrappingModes.NoWrap;
+            _googleButtonLabel.overflowMode = TextOverflowModes.Ellipsis;
+            _googleButtonLabel.alignment = TextAlignmentOptions.Center;
+            _googleButtonLabel.color = new Color(0.13f, 0.14f, 0.16f, 1f);
+            _googleButtonLabel.raycastTarget = false;
+
+            // Status / Go y nho ben duoi nut (co nen toi de doc ro tren video)
+            GameObject statusObj = new GameObject("StatusText", typeof(RectTransform), typeof(Image));
+            statusObj.transform.SetParent(_googlePanelRect, false);
+            RectTransform statusRt = statusObj.GetComponent<RectTransform>();
+            statusRt.anchorMin = new Vector2(0.5f, 0f);
+            statusRt.anchorMax = new Vector2(0.5f, 0f);
+            statusRt.pivot = new Vector2(0.5f, 0f);
+            statusRt.anchoredPosition = Vector2.zero;
+            statusRt.sizeDelta = new Vector2(680f, 36f);
+            Image statusBg = statusObj.GetComponent<Image>();
+            statusBg.color = new Color(0.05f, 0.06f, 0.10f, 0.78f);
+            statusBg.raycastTarget = false;
+
+            GameObject statusTextObj = new GameObject("Text", typeof(RectTransform));
+            statusTextObj.transform.SetParent(statusRt, false);
+            RectTransform statusTextRt = statusTextObj.GetComponent<RectTransform>();
+            statusTextRt.anchorMin = Vector2.zero;
+            statusTextRt.anchorMax = Vector2.one;
+            statusTextRt.offsetMin = new Vector2(12f, 2f);
+            statusTextRt.offsetMax = new Vector2(-12f, -2f);
+            _googleStatusLabel = statusTextObj.AddComponent<TextMeshProUGUI>();
+            _googleStatusLabel.enableAutoSizing = true;
+            _googleStatusLabel.fontSizeMin = 13f;
+            _googleStatusLabel.fontSizeMax = 18f;
+            _googleStatusLabel.fontSize = 18f;
+            _googleStatusLabel.fontStyle = FontStyles.Bold;
+            _googleStatusLabel.alignment = TextAlignmentOptions.Center;
+            _googleStatusLabel.color = new Color(0.95f, 0.95f, 0.95f, 0.95f);
+            _googleStatusLabel.raycastTarget = false;
+
+            _hasCustomStatusMessage = false;
+            RefreshGoogleOverlay();
+        }
+
+        private void UpdateGoogleOverlayVisibility(bool visible)
+        {
+            if (_googlePanelRect == null) return;
+            _googlePanelRect.gameObject.SetActive(visible);
+            if (visible)
+            {
+                _googlePanelRect.SetAsLastSibling();
+                RefreshGoogleOverlay();
+            }
+        }
+
+        private void RefreshGoogleOverlay()
+        {
+            if (_googlePanelRect == null || _googleButtonLabel == null || _googleStatusLabel == null) return;
+            if (_isGoogleSignInBusy) return;
+
+            bool linked = FirebaseGameService.HasInstance && FirebaseGameService.Instance.IsGoogleLinked;
+            if (linked)
+            {
+                string email = FirebaseGameService.Instance.GoogleEmail;
+                string label = !string.IsNullOrEmpty(email) ? email : FirebaseGameService.Instance.PlayerName;
+                _googleButtonLabel.text = $"Google: {label}";
+            }
+            else
+            {
+                _googleButtonLabel.text = "Continue with Google";
+            }
+
+            if (_hasCustomStatusMessage && !string.IsNullOrEmpty(_customStatusMessage))
+            {
+                _googleStatusLabel.text = _customStatusMessage;
+                _googleStatusLabel.color = _customStatusSuccess
+                    ? new Color(0.45f, 0.96f, 0.55f, 1f)
+                    : new Color(1f, 0.82f, 0.35f, 1f);
+                return;
+            }
+
+            if (linked)
+            {
+                _googleStatusLabel.text = "Đã kết nối Google • Chạm màn hình để vào game";
+                _googleStatusLabel.color = new Color(0.45f, 0.96f, 0.55f, 1f);
+            }
+            else
+            {
+                _googleStatusLabel.text = "Chế độ Khách • Bấm nút trên để lưu qua Google, hoặc chạm màn hình để vào";
+                _googleStatusLabel.color = new Color(0.95f, 0.95f, 0.95f, 0.95f);
+            }
+        }
+
+        private void HandleContinueWithGoogleClicked()
+        {
+            if (ButtonAudioManager.Instance != null) ButtonAudioManager.PlayClick();
+            if (!FirebaseGameService.HasInstance)
+            {
+                _hasCustomStatusMessage = true;
+                _customStatusSuccess = false;
+                _customStatusMessage = "Firebase đang khởi tạo, thử lại sau 1 giây...";
+                RefreshGoogleOverlay();
+                return;
+            }
+
+            _isGoogleSignInBusy = true;
+            _hasCustomStatusMessage = false;
+            if (_googleSignInButton != null) _googleSignInButton.interactable = false;
+            if (_googleStatusLabel != null)
+            {
+                _googleStatusLabel.text = "Đang mở đăng nhập Google...";
+                _googleStatusLabel.color = new Color(0.65f, 0.85f, 1f, 1f);
+            }
+
+            bool switchIfLinked = FirebaseGameService.Instance.IsGoogleLinked;
+            FirebaseGameService.Instance.ContinueWithGoogle(switchIfLinked, (success, message) =>
+            {
+                _isGoogleSignInBusy = false;
+                if (_googleSignInButton != null) _googleSignInButton.interactable = true;
+                _hasCustomStatusMessage = !string.IsNullOrEmpty(message);
+                _customStatusSuccess = success;
+                _customStatusMessage = message;
+                RefreshGoogleOverlay();
+            });
+        }
+
+        private bool IsPointerOverGoogleUi()
+        {
+            if (_googlePanelRect == null || !_googlePanelRect.gameObject.activeInHierarchy) return false;
+            if (EventSystem.current == null) return false;
+
+            var pointerData = new PointerEventData(EventSystem.current);
+            if (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.isPressed)
+            {
+                pointerData.position = Touchscreen.current.primaryTouch.position.ReadValue();
+            }
+            else if (Mouse.current != null)
+            {
+                pointerData.position = Mouse.current.position.ReadValue();
+            }
+            else
+            {
+                return false;
+            }
+
+            var results = new List<RaycastResult>();
+            EventSystem.current.RaycastAll(pointerData, results);
+            for (int i = 0; i < results.Count; i++)
+            {
+                Transform hitT = results[i].gameObject != null ? results[i].gameObject.transform : null;
+                if (hitT != null && hitT.IsChildOf(_googlePanelRect))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private void Update()
@@ -477,7 +737,11 @@ namespace AOG.Duel
                     pressToStartCanvasGroup.alpha = Mathf.Lerp(0.25f, 1f, t);
                 }
 
-                if (CheckAnyInput()) SwitchToPhase3();
+                // Chỉ kiểm tra "chạm vào nút Google" khi thật sự có thao tác: RaycastAll mỗi khung hình sinh rác (GC) và làm video giật.
+                if (!_isGoogleSignInBusy && CheckAnyInput() && !IsPointerOverGoogleUi())
+                {
+                    SwitchToPhase3();
+                }
             }
             else if (_currentPhase == Phase.Video3)
             {
@@ -490,6 +754,7 @@ namespace AOG.Duel
 
         public void OnScreenClicked()
         {
+            if (_isGoogleSignInBusy || IsPointerOverGoogleUi()) return;
             if (_currentPhase == Phase.Video1 && allowSkipVideo1) SwitchToPhase2();
             else if (_currentPhase == Phase.Video2) SwitchToPhase3();
             else if (_currentPhase == Phase.Video3 && Time.unscaledTime - _phase3StartTime > 0.8f) GoToMenu();

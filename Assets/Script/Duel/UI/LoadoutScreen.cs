@@ -98,12 +98,118 @@ namespace AOG.Duel
         private float _lastLoadedClickTime;
         private int _lastLoadedClickIndex = -1;
 
+        /// <summary>Màn Loadout đang hiển thị (để lớp hướng dẫn tra vị trí các thành phần thật).</summary>
+        public static LoadoutScreen ActiveInstance { get; private set; }
+
         protected override void Awake()
         {
             base.Awake();
             ResolveDatabase();
             CollectInitialGridSlots();
+            RoundIconButton.Apply(helpButton, 96f, 1.12f);
+            RoundIconButton.Apply(detailCloseButton, 64f, 1.4f, RoundIconButton.CloseRed);
             BindEvents();
+        }
+
+        public override void OnHide()
+        {
+            if (ActiveInstance == this) ActiveInstance = null;
+            base.OnHide();
+        }
+
+        protected override void OnDestroy()
+        {
+            if (ActiveInstance == this) ActiveInstance = null;
+            base.OnDestroy();
+        }
+
+        /// <summary>
+        /// Trả về khung bao (toạ độ thế giới) của thành phần thật trên màn hình mà bước hướng dẫn muốn chỉ vào.
+        /// Trả về false nếu thành phần đó chưa có / đang ẩn (ví dụ tab Cung đang đóng).
+        /// </summary>
+        public bool TryGetHelpTargetBounds(HelpPointerTarget target, out Bounds bounds)
+        {
+            bounds = default;
+            bool has = false;
+
+            switch (target)
+            {
+                case HelpPointerTarget.TabBar:
+                    AddBounds(switchTabOptionBar != null ? switchTabOptionBar.transform as RectTransform : null, ref bounds, ref has);
+                    break;
+
+                case HelpPointerTarget.GridArea:
+                    AddBounds(gridScrollRect != null ? gridScrollRect.transform as RectTransform : null, ref bounds, ref has);
+                    break;
+
+                case HelpPointerTarget.GridFirstSlot:
+                    if (gridContent != null)
+                    {
+                        for (int i = 0; i < gridContent.childCount; i++)
+                        {
+                            Transform child = gridContent.GetChild(i);
+                            if (!child.gameObject.activeInHierarchy) continue;
+                            if (gridSlotTemplate != null && child == gridSlotTemplate.transform) continue;
+                            AddBounds(child as RectTransform, ref bounds, ref has);
+                            break;
+                        }
+                    }
+                    if (!has) AddBounds(gridScrollRect != null ? gridScrollRect.transform as RectTransform : null, ref bounds, ref has);
+                    break;
+
+                case HelpPointerTarget.SelectPlaceSlot:
+                    AddBounds(selectPlaceSlot != null ? selectPlaceSlot.transform as RectTransform : null, ref bounds, ref has);
+                    break;
+
+                case HelpPointerTarget.EquippedSkillSlots:
+                    if (equippedSkillSlots != null)
+                    {
+                        foreach (CanvasSkillCardSlot slot in equippedSkillSlots)
+                        {
+                            if (slot != null) AddBounds(slot.transform as RectTransform, ref bounds, ref has);
+                        }
+                    }
+                    break;
+
+                case HelpPointerTarget.SkillSetBar:
+                    AddBounds(skillSetOptionBar != null ? skillSetOptionBar.transform as RectTransform : null, ref bounds, ref has);
+                    break;
+
+                case HelpPointerTarget.BowPreview:
+                    AddBounds(characterPreview != null ? characterPreview.transform as RectTransform : null, ref bounds, ref has);
+                    break;
+
+                case HelpPointerTarget.BowSlot:
+                    AddBounds(equippedBowSlot != null ? equippedBowSlot.transform as RectTransform : null, ref bounds, ref has);
+                    break;
+
+                case HelpPointerTarget.BackButton:
+                    AddBounds(backButton != null ? backButton.transform as RectTransform : null, ref bounds, ref has);
+                    break;
+            }
+
+            return has;
+        }
+
+        private static readonly Vector3[] WorldCornerBuffer = new Vector3[4];
+
+        private static void AddBounds(RectTransform rect, ref Bounds bounds, ref bool has)
+        {
+            if (rect == null || !rect.gameObject.activeInHierarchy) return;
+
+            rect.GetWorldCorners(WorldCornerBuffer);
+            for (int i = 0; i < 4; i++)
+            {
+                if (!has)
+                {
+                    bounds = new Bounds(WorldCornerBuffer[i], Vector3.zero);
+                    has = true;
+                }
+                else
+                {
+                    bounds.Encapsulate(WorldCornerBuffer[i]);
+                }
+            }
         }
 
         public override void OnInitialize(object data)
@@ -127,6 +233,7 @@ namespace AOG.Duel
         public override void OnShow()
         {
             base.OnShow();
+            ActiveInstance = this;
             MenuScreen.FitContentFrameToRoot(transform as RectTransform, contentFrame);
             ResolveDatabase();
             BindEvents();
@@ -241,6 +348,7 @@ namespace AOG.Duel
             if (backButton != null) backButton.onClick.AddListener(CloseScreenBackToMenu);
             if (helpButton != null)
             {
+                MenuScreen.ApplyHelpButtonStyle(helpButton);
                 helpButton.onClick.AddListener(() =>
                 {
                     ButtonAudioManager.PlayClick();

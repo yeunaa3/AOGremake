@@ -75,6 +75,30 @@ namespace AOG.Duel
         public float ProjectileSpeedMultiplier => projectileSpeedMultiplier;
         public int ShieldLayers => shieldLayers;
         public event Action<int, int> HpChanged;
+
+        /// <summary>
+        /// PVP Online: nhân vật đối thủ trên máy này chỉ là "bóng". Máu thật do máy của đối thủ quyết định và gửi sang,
+        /// nên mọi sát thương/hồi máu tính tại chỗ lên nhân vật này đều bị bỏ qua.
+        /// </summary>
+        public bool IsRemoteProxy { get; private set; }
+        public void SetRemoteProxy(bool on) => IsRemoteProxy = on;
+
+        /// <summary>Áp dụng máu nhận từ máy đối thủ (không bao giờ về 0, cái chết đến qua sự kiện riêng).</summary>
+        public void ApplyRemoteHp(int hp)
+        {
+            if (!IsRemoteProxy || !Alive) return;
+            hp = Mathf.Clamp(hp, 1, maxHp);
+            if (hp == Hp) return;
+
+            int lost = Hp - hp;
+            Hp = hp;
+            HpChanged?.Invoke(Hp, maxHp);
+            if (lost > 0)
+            {
+                DamageNumberDisplay.Show(player != null ? player.transform.position : transform.position, lost);
+                if (player != null) player.Hit();
+            }
+        }
         public void SetInvulnerable(float duration) => invulnerableTime = Mathf.Max(invulnerableTime, duration);
         public float InvulnerableTimeRemaining => invulnerableTime;
 
@@ -134,6 +158,7 @@ namespace AOG.Duel
         }
         public int TakeDamage(DamageInfo hit)
         {
+            if (IsRemoteProxy) return 0;
             if (!Alive || hit.Amount <= 0 || invulnerableTime > 0f) return 0;
             if (!hit.IgnoreShield && player.Action.ShieldOn) return 0;
             if (!hit.IgnoreShield && shieldLayers > 0)
@@ -160,7 +185,7 @@ namespace AOG.Duel
         }
         public void Heal(int amount)
         {
-            if (!Alive || amount <= 0) return;
+            if (IsRemoteProxy || !Alive || amount <= 0) return;
             Hp = Mathf.Min(maxHp, Hp + amount);
             HpChanged?.Invoke(Hp, maxHp);
         }

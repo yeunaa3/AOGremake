@@ -125,44 +125,54 @@ namespace AOG.Duel
             }
             if (pauseButton != null)
             {
-                pauseButton.gameObject.SetActive(true);
+                pauseButton.gameObject.SetActive(PauseHudButton.IsPauseAllowed());
             }
             Transform helpT = transform.Find("HelpButton");
             if (helpT != null)
             {
                 helpT.gameObject.SetActive(true);
+                RoundIconButton.Apply(helpT.GetComponent<Button>(), 96f, 1.12f);
+                MenuScreen.ApplyHelpButtonStyle(helpT.GetComponent<Button>());
             }
         }
 
         private void ConfigureControls(bool isPvp, PlayerController p1, PlayerController p2)
         {
+            const float ControlScale = 1.5f;
+            RectTransform rootRect = transform as RectTransform;
+            float canvasWidth = rootRect != null && rootRect.rect.width > 100f ? rootRect.rect.width : 1920f;
+
             if (moveButtonRoot != null)
             {
                 moveButtonRoot.anchorMin = Vector2.zero;
                 moveButtonRoot.anchorMax = Vector2.zero;
-                moveButtonRoot.anchoredPosition = new Vector2(300f, 124f);
+                moveButtonRoot.localScale = Vector3.one * ControlScale;
+                moveButtonRoot.anchoredPosition = new Vector2(315f, 135f);
                 moveButtonRoot.gameObject.SetActive(!isPvp);
-                KeyInput p1Key = p1 != null ? p1.GetComponent<KeyInput>() : null;
                 TouchInput p1Touch = p1 != null ? p1.GetComponent<TouchInput>() : null;
-                foreach (MobileButton mb in moveButtonRoot.GetComponentsInChildren<MobileButton>(true))
-                {
-                    mb.BindInputs(p1Key, p1Touch);
-                }
+                BindSlideMoveZone(moveButtonRoot, p1Touch);
             }
 
             if (skillBarP1Root == null) return;
             skillBarP1Root.gameObject.SetActive(true);
             if (isPvp)
             {
+                float barWidth = skillBarP1Root.rect.width > 100f ? skillBarP1Root.rect.width : 750f;
+                float pvpScale = Mathf.Min(ControlScale, (canvasWidth - 60f) / (2f * barWidth));
+                float xOffset = barWidth * pvpScale * 0.5f + 16f;
+                float yOffset = 110f * pvpScale;
+
                 skillBarP1Root.anchorMin = Vector2.zero;
                 skillBarP1Root.anchorMax = Vector2.zero;
-                skillBarP1Root.anchoredPosition = new Vector2(420f, 124f);
+                skillBarP1Root.localScale = Vector3.one * pvpScale;
+                skillBarP1Root.anchoredPosition = new Vector2(xOffset, yOffset);
             }
             else
             {
                 skillBarP1Root.anchorMin = Vector2.right;
                 skillBarP1Root.anchorMax = Vector2.right;
-                skillBarP1Root.anchoredPosition = new Vector2(-460f, 124f);
+                skillBarP1Root.localScale = Vector3.one * ControlScale;
+                skillBarP1Root.anchoredPosition = new Vector2(-585f, 165f);
             }
 
             BindSkillBar(skillBarP1Root, p1);
@@ -183,10 +193,16 @@ namespace AOG.Duel
                 }
                 if (skillBarP2Root != null)
                 {
+                    float barWidth = skillBarP2Root.rect.width > 100f ? skillBarP2Root.rect.width : 750f;
+                    float pvpScale = Mathf.Min(ControlScale, (canvasWidth - 60f) / (2f * barWidth));
+                    float xOffset = barWidth * pvpScale * 0.5f + 16f;
+                    float yOffset = 110f * pvpScale;
+
                     skillBarP2Root.gameObject.SetActive(true);
                     skillBarP2Root.anchorMin = Vector2.right;
                     skillBarP2Root.anchorMax = Vector2.right;
-                    skillBarP2Root.anchoredPosition = new Vector2(-420f, 124f);
+                    skillBarP2Root.localScale = Vector3.one * pvpScale;
+                    skillBarP2Root.anchoredPosition = new Vector2(-xOffset, yOffset);
                     BindSkillBar(skillBarP2Root, p2);
                 }
             }
@@ -194,6 +210,21 @@ namespace AOG.Duel
             {
                 skillBarP2Root.gameObject.SetActive(false);
             }
+        }
+
+        private static void BindSlideMoveZone(RectTransform moveRoot, TouchInput touchInput)
+        {
+            if (moveRoot == null) return;
+
+            SlideMoveZone zone = moveRoot.GetComponent<SlideMoveZone>();
+            if (zone == null)
+            {
+                zone = moveRoot.gameObject.AddComponent<SlideMoveZone>();
+            }
+
+            RectTransform leftChild = moveRoot.Find("LeftB") as RectTransform;
+            RectTransform rightChild = moveRoot.Find("RightB") as RectTransform;
+            zone.Bind(touchInput, leftChild, rightChild);
         }
 
         private static void BindSkillBar(RectTransform barRoot, PlayerController owner)

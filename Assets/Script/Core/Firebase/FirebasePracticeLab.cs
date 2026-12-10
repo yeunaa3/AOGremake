@@ -16,8 +16,8 @@ namespace AOG.Core.FirebaseService
     public sealed class FirebasePracticeLab : MonoBehaviour
     {
         [Header("Hien thi giao dien thuc hanh")]
-        [SerializeField] private bool showDebugPanel = true;
-        [SerializeField] private bool panelExpanded = true;
+        [SerializeField] private bool showDebugPanel = false;
+        [SerializeField] private bool panelExpanded = false;
 
         [Header("Du lieu mau de thu Firestore")]
         [SerializeField] private string playerName = "Archer_01";
@@ -34,6 +34,21 @@ namespace AOG.Core.FirebaseService
         private bool _isListeningRealtime;
         private bool _remoteDefaultsInitialized;
 
+        private void OnEnable()
+        {
+            FirebaseBoot.OnFirebaseReady -= SyncFromServices;
+            FirebaseBoot.OnFirebaseReady += SyncFromServices;
+            FirebaseGameService.OnCloudDataUpdated -= SyncFromServices;
+            FirebaseGameService.OnCloudDataUpdated += SyncFromServices;
+            SyncFromServices();
+        }
+
+        private void OnDisable()
+        {
+            FirebaseBoot.OnFirebaseReady -= SyncFromServices;
+            FirebaseGameService.OnCloudDataUpdated -= SyncFromServices;
+        }
+
         private void Start()
         {
             SyncAuthState();
@@ -42,6 +57,24 @@ namespace AOG.Core.FirebaseService
         private void OnDestroy()
         {
             StopRealtimeListener();
+        }
+
+        private void SyncFromServices()
+        {
+            SyncAuthState();
+            if (FirebaseGameService.HasInstance)
+            {
+                var svc = FirebaseGameService.Instance;
+                if (svc.HasFetchedRemoteConfig)
+                {
+                    remoteMatchDuration = (long)svc.RemoteMatchDuration;
+                    remoteWelcomeBanner = svc.RemoteWelcomeBanner;
+                }
+                if (svc.CloudMatchesPlayed > 0 || svc.CloudWins > 0)
+                {
+                    wins = svc.CloudWins;
+                }
+            }
         }
 
         private void SyncAuthState()

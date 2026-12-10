@@ -9,6 +9,24 @@ using ZBase.Foundation.PubSub;
 namespace AOG.Duel
 {
     /// <summary>
+    /// Thành phần thật trên màn Loadout mà một bước hướng dẫn chỉ vào. Con trỏ tự bám theo vị trí thật của thành phần
+    /// thay vì dùng toạ độ cố định (nên không bị lệch khi bố cục / tỉ lệ màn hình thay đổi).
+    /// </summary>
+    public enum HelpPointerTarget
+    {
+        None,
+        TabBar,
+        GridArea,
+        GridFirstSlot,
+        SelectPlaceSlot,
+        EquippedSkillSlots,
+        SkillSetBar,
+        BowPreview,
+        BowSlot,
+        BackButton
+    }
+
+    /// <summary>
     /// Lớp phủ hướng dẫn tương tác trực quan (chỉ ngón tay trực tiếp vào từng nút trên màn Menu, Skill, Bow).
     /// Kế thừa BaseActivity (ZBase.UnityScreenNavigator), không làm tối màn hình và không khóa góc nhìn.
     /// </summary>
@@ -33,8 +51,10 @@ namespace AOG.Duel
             public readonly Vector2 PointerPos;
             public readonly Vector2 CardPos;
             public readonly FingerDir PointDirection;
+            public readonly HelpPointerTarget Target;
 
-            public GuideStep(string title, string description, string pointerLabel, Vector2 pointerPos, Vector2 cardPos, FingerDir pointDirection)
+            public GuideStep(string title, string description, string pointerLabel, Vector2 pointerPos, Vector2 cardPos,
+                FingerDir pointDirection, HelpPointerTarget target = HelpPointerTarget.None)
             {
                 Title = title;
                 Description = description;
@@ -42,6 +62,7 @@ namespace AOG.Duel
                 PointerPos = pointerPos;
                 CardPos = cardPos;
                 PointDirection = pointDirection;
+                Target = target;
             }
         }
 
@@ -68,6 +89,14 @@ namespace AOG.Duel
         private Vector2 _pointerBasePos;
         private Vector2 _targetCardPos;
         private Vector2 _bobDirection = Vector2.down;
+        private GuideStep _currentStep;
+        private bool _hasStep;
+        private FingerDir _appliedDir = FingerDir.Down;
+        private float _nextTargetRefreshTime;
+
+        // Nửa chiều dài ngón tay (ảnh 82px): đầu ngón nằm cách tâm khoảng này.
+        private const float FingerTipOffset = 34f;
+        private const float TargetRefreshInterval = 0.25f;
 
         private static readonly GuideStep[] MenuSteps =
         {
@@ -89,7 +118,7 @@ namespace AOG.Duel
 
             new(
                 "CHỌN CHẾ ĐỘ CHƠI",
-                "• HƯỚNG DẪN: Tập 4 bước.\n• PVE: Đấu Bot.  • PVP: 2 người 1 máy.",
+                "• TIP: Tập 4 bước.\n• PVE: Đấu Bot.\n• PVP: LOCAL 1 máy hoặc ONLINE 2 máy.",
                 "HƯỚNG DẪN / PVE / PVP",
                 new Vector2(430f, -258f),
                 new Vector2(-90f, -60f),
@@ -112,7 +141,8 @@ namespace AOG.Duel
                 "TAB SKILL / BOW",
                 new Vector2(513f, 335f),
                 new Vector2(-120f, 150f),
-                FingerDir.Up),
+                FingerDir.Up,
+                HelpPointerTarget.TabBar),
 
             new(
                 "CUỘN & CHỌN CHIÊU",
@@ -120,7 +150,8 @@ namespace AOG.Duel
                 "CHẠM CHỌN CHIÊU",
                 new Vector2(160f, -40f),
                 new Vector2(-340f, -30f),
-                FingerDir.Right),
+                FingerDir.Right,
+                HelpPointerTarget.GridFirstSlot),
 
             new(
                 "Ô CHỜ LẮP CHIÊU",
@@ -128,7 +159,8 @@ namespace AOG.Duel
                 "Ô CHỜ LẮP CHIÊU",
                 new Vector2(-364f, -150f),
                 new Vector2(60f, -230f),
-                FingerDir.Down),
+                FingerDir.Down,
+                HelpPointerTarget.SelectPlaceSlot),
 
             new(
                 "5 Ô SKILL & 4 SET",
@@ -136,7 +168,8 @@ namespace AOG.Duel
                 "5 Ô CHIÊU & SET I–IV",
                 new Vector2(-367f, 255f),
                 new Vector2(-20f, -80f),
-                FingerDir.Down)
+                FingerDir.Down,
+                HelpPointerTarget.EquippedSkillSlots)
         };
 
         private static readonly GuideStep[] BowSteps =
@@ -147,7 +180,8 @@ namespace AOG.Duel
                 "CHẠM ĐỂ ĐEO CUNG",
                 new Vector2(165f, -40f),
                 new Vector2(-340f, 30f),
-                FingerDir.Right),
+                FingerDir.Right,
+                HelpPointerTarget.GridFirstSlot),
 
             new(
                 "XEM TRƯỚC & CHỈ SỐ",
@@ -155,7 +189,8 @@ namespace AOG.Duel
                 "NHÂN VẬT & CHỈ SỐ",
                 new Vector2(-378f, -120f),
                 new Vector2(70f, -190f),
-                FingerDir.Down),
+                FingerDir.Down,
+                HelpPointerTarget.BowPreview),
 
             new(
                 "QUAY VỀ MENU",
@@ -163,12 +198,14 @@ namespace AOG.Duel
                 "QUAY VỀ MENU",
                 new Vector2(-745f, 295f),
                 new Vector2(-240f, 160f),
-                FingerDir.Up)
+                FingerDir.Up,
+                HelpPointerTarget.BackButton)
         };
 
         protected override void Awake()
         {
             base.Awake();
+            RoundIconButton.Apply(closeButton, 56f, 1.6f, RoundIconButton.CloseRed);
             if (closeButton != null) closeButton.onClick.AddListener(HandleCloseClicked);
             if (prevButton != null) prevButton.onClick.AddListener(HandlePrevClicked);
             if (nextButton != null) nextButton.onClick.AddListener(HandleNextClicked);
@@ -197,6 +234,13 @@ namespace AOG.Duel
         private void Update()
         {
             if (!IsShowing) return;
+
+            // Bố cục có thể đổi sau khi mở (cuộn danh sách, đổi tab, co giãn màn hình) nên cập nhật vị trí con trỏ vài lần mỗi giây.
+            if (_hasStep && _currentStep.Target != HelpPointerTarget.None && Time.unscaledTime >= _nextTargetRefreshTime)
+            {
+                _nextTargetRefreshTime = Time.unscaledTime + TargetRefreshInterval;
+                RefreshPointerFromTarget();
+            }
 
             if (pointerBadge != null)
             {
@@ -252,6 +296,11 @@ namespace AOG.Duel
             {
                 pointerBadge.anchoredPosition = _pointerBasePos;
             }
+
+            _currentStep = step;
+            _hasStep = true;
+            RefreshPointerFromTarget();
+
             if (labelPillRect != null)
             {
                 LayoutRebuilder.ForceRebuildLayoutImmediate(labelPillRect);
@@ -274,8 +323,80 @@ namespace AOG.Duel
             }
         }
 
+        /// <summary>
+        /// Đặt con trỏ đúng lên thành phần thật mà bước hiện tại chỉ vào. Nếu không tìm thấy thành phần (hoặc bước này
+        /// không có mục tiêu) thì giữ nguyên toạ độ cố định đã khai báo. Nếu không đủ chỗ trên màn hình thì tự lật hướng ngón tay.
+        /// </summary>
+        private void RefreshPointerFromTarget()
+        {
+            if (!_hasStep || _currentStep.Target == HelpPointerTarget.None || pointerBadge == null) return;
+
+            LoadoutScreen screen = LoadoutScreen.ActiveInstance;
+            RectTransform parent = pointerBadge.parent as RectTransform;
+            if (screen == null || parent == null) return;
+            if (!screen.TryGetHelpTargetBounds(_currentStep.Target, out Bounds worldBounds)) return;
+
+            // Khung bao của mục tiêu, đổi sang hệ toạ độ của lớp chứa con trỏ.
+            Vector3 a = parent.InverseTransformPoint(worldBounds.min);
+            Vector3 b = parent.InverseTransformPoint(worldBounds.max);
+            Rect target = Rect.MinMaxRect(
+                Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y),
+                Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
+
+            FingerDir dir = _currentStep.PointDirection;
+            Vector2 center = ComputeBadgeCenter(target, dir);
+            Rect area = parent.rect;
+            if (!IsInsideWithMargin(area, center, 70f))
+            {
+                dir = FlipDirection(dir);
+                center = ComputeBadgeCenter(target, dir);
+            }
+
+            if (dir != _appliedDir) ApplyFingerOrientation(dir);
+
+            Vector2 anchorReference = new Vector2(
+                area.x + area.width * pointerBadge.anchorMin.x,
+                area.y + area.height * pointerBadge.anchorMin.y);
+            _pointerBasePos = center - anchorReference;
+        }
+
+        private static Vector2 ComputeBadgeCenter(Rect target, FingerDir dir)
+        {
+            // Đầu ngón tay chạm vào trong mép mục tiêu một đoạn (mục tiêu càng lớn càng sâu), thân ngón nằm phía ngoài.
+            float inset = Mathf.Clamp(Mathf.Min(target.width, target.height) * 0.3f, 8f, 120f);
+            switch (dir)
+            {
+                case FingerDir.Up:
+                    return new Vector2(target.center.x, target.yMin + inset - FingerTipOffset);
+                case FingerDir.Down:
+                    return new Vector2(target.center.x, target.yMax - inset + FingerTipOffset);
+                case FingerDir.Left:
+                    return new Vector2(target.xMax - inset + FingerTipOffset, target.center.y);
+                default:
+                    return new Vector2(target.xMin + inset - FingerTipOffset, target.center.y);
+            }
+        }
+
+        private static bool IsInsideWithMargin(Rect area, Vector2 point, float margin)
+        {
+            return point.x >= area.xMin + margin && point.x <= area.xMax - margin &&
+                   point.y >= area.yMin + margin && point.y <= area.yMax - margin;
+        }
+
+        private static FingerDir FlipDirection(FingerDir dir)
+        {
+            switch (dir)
+            {
+                case FingerDir.Up: return FingerDir.Down;
+                case FingerDir.Down: return FingerDir.Up;
+                case FingerDir.Left: return FingerDir.Right;
+                default: return FingerDir.Left;
+            }
+        }
+
         private void ApplyFingerOrientation(FingerDir dir)
         {
+            _appliedDir = dir;
             float rotZ;
             Vector2 labelOffset;
             switch (dir)

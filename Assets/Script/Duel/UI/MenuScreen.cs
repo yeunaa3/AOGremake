@@ -59,10 +59,11 @@ namespace AOG.Duel
         public override void OnShow()
         {
             base.OnShow();
+            ActiveInstance = this;
             FitContentFrameToRoot(transform as RectTransform, contentFrame);
             BindButtonEvents();
 
-            if (GameModeManager.IsTutorial)
+            if (GameModeManager.IsTutorial || GameModeManager.IsOnline)
             {
                 GameModeManager.CurrentMode = GameMode.PVE;
             }
@@ -93,11 +94,44 @@ namespace AOG.Duel
 
         public override void OnHide()
         {
+            if (ActiveInstance == this) ActiveInstance = null;
             if (setOptionBar != null)
             {
                 setOptionBar.OptionSelected -= OnSetOptionSelected;
             }
             base.OnHide();
+        }
+
+        /// <summary>Menu đang hiển thị (để popup PVP tra vị trí cụm nút chế độ và phủ lên đúng chỗ đó).</summary>
+        public static MenuScreen ActiveInstance { get; private set; }
+
+        private static readonly Vector3[] ModeCornerBuffer = new Vector3[4];
+
+        /// <summary>Khung bao (toạ độ thế giới) của cụm 3 nút TIP / PVE / PVP.</summary>
+        public bool TryGetModeButtonsBounds(out Bounds bounds)
+        {
+            bounds = default;
+            bool has = false;
+            foreach (Button btn in new[] { tutorialButton, pveButton, pvpButton })
+            {
+                RectTransform rt = btn != null ? btn.transform as RectTransform : null;
+                if (rt == null || !rt.gameObject.activeInHierarchy) continue;
+
+                rt.GetWorldCorners(ModeCornerBuffer);
+                for (int i = 0; i < 4; i++)
+                {
+                    if (!has)
+                    {
+                        bounds = new Bounds(ModeCornerBuffer[i], Vector3.zero);
+                        has = true;
+                    }
+                    else
+                    {
+                        bounds.Encapsulate(ModeCornerBuffer[i]);
+                    }
+                }
+            }
+            return has;
         }
 
         private void OnRectTransformDimensionsChange()
@@ -140,7 +174,7 @@ namespace AOG.Duel
             }
 
             if (keyboard.digit1Key.wasPressedThisFrame) StartPveMatch();
-            else if (keyboard.digit2Key.wasPressedThisFrame) StartPvpMatch();
+            else if (keyboard.digit2Key.wasPressedThisFrame) OpenOnlineLobby();
             else if (keyboard.bKey.wasPressedThisFrame) OpenLoadout(LoadoutScreen.Tab.Bow, 0);
             else if (keyboard.kKey.wasPressedThisFrame) OpenLoadout(LoadoutScreen.Tab.Skill, 0);
             else if (keyboard.sKey.wasPressedThisFrame) CycleSkin();
@@ -154,12 +188,14 @@ namespace AOG.Duel
             if (skillButton != null) skillButton.onClick.AddListener(() => { ButtonAudioManager.PlayInventoryClick(); OpenLoadout(LoadoutScreen.Tab.Skill, 0); });
             if (bowButton != null) bowButton.onClick.AddListener(() => { ButtonAudioManager.PlayInventoryClick(); OpenLoadout(LoadoutScreen.Tab.Bow, 0); });
             if (skinButton != null) skinButton.onClick.AddListener(() => { ButtonAudioManager.PlayClick(); CycleSkin(); });
-            if (rankButton != null) rankButton.onClick.AddListener(() => ButtonAudioManager.PlayClick());
+            if (rankButton != null) rankButton.onClick.AddListener(() => { ButtonAudioManager.PlayClick(); OpenInfo(); });
             if (tutorialButton != null) tutorialButton.onClick.AddListener(() => { ButtonAudioManager.PlayMatchClick(); StartTutorialMatch(); });
             if (pveButton != null) pveButton.onClick.AddListener(() => { ButtonAudioManager.PlayMatchClick(); StartPveMatch(); });
-            if (pvpButton != null) pvpButton.onClick.AddListener(() => { ButtonAudioManager.PlayMatchClick(); StartPvpMatch(); });
+            if (pvpButton != null) pvpButton.onClick.AddListener(() => { ButtonAudioManager.PlayMatchClick(); OpenOnlineLobby(); });
             if (settingButton != null) settingButton.onClick.AddListener(() => { ButtonAudioManager.PlayClick(); OpenSettings(); });
             if (helpButton != null) helpButton.onClick.AddListener(() => { ButtonAudioManager.PlayClick(); HelpHudButton.ToggleGuide(HelpGuideTab.Menu); });
+
+            ApplyButtonStyles();
 
             if (pedestalSkillButtons != null)
             {
@@ -259,6 +295,193 @@ namespace AOG.Duel
                 .Publish(new ShowModalMessage(PauseHudButton.SettingsModalResourceKey, false), logger: WorldMessenger.QuietLogger);
         }
 
+        private const float MenuLabelFontSize = 60f;
+        private const float MenuLabelMinFontSize = 30f;
+        private const float MenuLabelOutlineWidth = 0.3f;
+
+        // Vùng chữ căn trái trong nút 324x108: bắt đầu cách mép trái 36, chừa chỗ cho biểu tượng bên phải.
+        private static readonly Vector2 MenuLabelPosition = new Vector2(-126f, 0f);
+        private static readonly Vector2 MenuLabelSize = new Vector2(176f, 84f);
+
+        private static TMP_FontAsset _chunkyFont;
+        private static bool _chunkyFontResolved;
+
+        /// <summary>
+        /// Font dày cho chữ nút. Muốn đổi font: thả file .ttf/.otf vào Assets/Resources/Fonts/ và đặt tên ButtonFont.
+        /// Không có file đó thì dùng font mặc định nhưng tăng độ dày nét chữ.
+        /// </summary>
+        private static TMP_FontAsset ResolveChunkyFont()
+        {
+            if (_chunkyFontResolved) return _chunkyFont;
+            _chunkyFontResolved = true;
+
+            Font source = Resources.Load<Font>("Fonts/ButtonFont");
+            if (source != null)
+            {
+                _chunkyFont = TMP_FontAsset.CreateFontAsset(source);
+            }
+            return _chunkyFont;
+        }
+
+        /// <summary>
+        /// Thống nhất chữ của MỌI nút Menu về một kiểu: cùng font, cùng cỡ, chữ trắng đậm viền đen.
+        /// Trước đây SKIN/SKILL/BOW/PVE/PVP là ảnh PNG dán sẵn (SKIN còn bị vỡ nét), còn INFO/TIP là chữ TMP nên mỗi nút một vẻ.
+        /// </summary>
+        private void ApplyButtonStyles()
+        {
+            TMP_Text styleSource = null;
+            if (tutorialButton != null) styleSource = tutorialButton.GetComponentInChildren<TMP_Text>(true);
+            if (styleSource == null && rankButton != null) styleSource = rankButton.GetComponentInChildren<TMP_Text>(true);
+
+            // Nút có biểu tượng bên phải (SKIN/SKILL/BOW/INFO): chữ căn trái. Cụm TIP/PVE/PVP không có biểu tượng: chữ căn giữa.
+            ApplyUnifiedMenuLabel(skinButton, "SKIN", styleSource, centered: false);
+            ApplyUnifiedMenuLabel(skillButton, "SKILL", styleSource, centered: false);
+            ApplyUnifiedMenuLabel(bowButton, "BOW", styleSource, centered: false);
+            ApplyUnifiedMenuLabel(rankButton, "INFO", styleSource, centered: false);
+            ApplyUnifiedMenuLabel(tutorialButton, "TIP", styleSource, centered: true);
+            ApplyUnifiedMenuLabel(pveButton, "PVE", styleSource, centered: true);
+            ApplyUnifiedMenuLabel(pvpButton, "PVP", styleSource, centered: true);
+            RoundIconButton.Apply(helpButton, 96f, 1.12f);
+            RoundIconButton.Apply(settingButton, 96f, 1.12f);
+            ApplyHelpButtonStyle(helpButton);
+        }
+
+        private static void ApplyUnifiedMenuLabel(Button btn, string label, TMP_Text styleSource, bool centered)
+        {
+            if (btn == null) return;
+
+            TMP_Text tmp = btn.GetComponentInChildren<TMP_Text>(true);
+            if (tmp == null)
+            {
+                tmp = CreateLabelInPlaceOfSprite(btn, styleSource);
+                if (tmp == null) return;
+            }
+
+            // Font dày riêng cho nút (nếu có); đổi font phải đi kèm chất liệu của chính font đó.
+            TMP_FontAsset chunky = ResolveChunkyFont();
+            if (chunky != null && tmp.font != chunky) tmp.font = chunky;
+
+            // Nhãn căn trái dùng chung một vùng (thẳng hàng với nhau); nhãn căn giữa nằm giữa nút.
+            RectTransform labelRect = tmp.rectTransform;
+            labelRect.anchorMin = new Vector2(0.5f, 0.5f);
+            labelRect.anchorMax = new Vector2(0.5f, 0.5f);
+            if (centered)
+            {
+                labelRect.pivot = new Vector2(0.5f, 0.5f);
+                labelRect.anchoredPosition = Vector2.zero;
+                labelRect.sizeDelta = new Vector2(240f, MenuLabelSize.y);
+            }
+            else
+            {
+                labelRect.pivot = new Vector2(0f, 0.5f);
+                labelRect.anchoredPosition = MenuLabelPosition;
+                labelRect.sizeDelta = MenuLabelSize;
+            }
+
+            tmp.text = label;
+            tmp.color = Color.white;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.alignment = centered ? TextAlignmentOptions.Midline : TextAlignmentOptions.MidlineLeft;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
+            tmp.enableAutoSizing = true;
+            tmp.fontSizeMin = MenuLabelMinFontSize;
+            tmp.fontSizeMax = MenuLabelFontSize;
+            tmp.fontSize = MenuLabelFontSize;
+            tmp.raycastTarget = false;
+
+            // Mỗi nút dùng bản sao chất liệu riêng (fontMaterial) để chỉnh viền mà không ảnh hưởng chữ khác.
+            // Không có font dày riêng thì làm nét chữ "béo" hơn bằng FaceDilate.
+            Material mat = tmp.fontMaterial;
+            if (mat != null)
+            {
+                mat.EnableKeyword("OUTLINE_ON");
+                mat.SetColor(ShaderUtilities.ID_FaceColor, Color.white);
+                mat.SetColor(ShaderUtilities.ID_OutlineColor, Color.black);
+                mat.SetFloat(ShaderUtilities.ID_OutlineWidth, MenuLabelOutlineWidth);
+                mat.SetFloat(ShaderUtilities.ID_FaceDilate, chunky != null ? 0.12f : 0.24f);
+            }
+            tmp.UpdateMeshPadding();
+        }
+
+        /// <summary>Ẩn ảnh chữ PNG cũ của nút và tạo chữ TMP đúng vị trí đó.</summary>
+        private static TMP_Text CreateLabelInPlaceOfSprite(Button btn, TMP_Text styleSource)
+        {
+            Image spriteLabel = null;
+            foreach (Image img in btn.GetComponentsInChildren<Image>(true))
+            {
+                if (img != null && img.gameObject != btn.gameObject && img.gameObject.name == "Text")
+                {
+                    spriteLabel = img;
+                    break;
+                }
+            }
+
+            var go = new GameObject("Label", typeof(RectTransform));
+            go.transform.SetParent(spriteLabel != null ? spriteLabel.transform.parent : btn.transform, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+
+            if (spriteLabel != null)
+            {
+                RectTransform src = spriteLabel.rectTransform;
+                go.transform.SetSiblingIndex(src.GetSiblingIndex() + 1);
+                rt.anchorMin = src.anchorMin;
+                rt.anchorMax = src.anchorMax;
+                rt.pivot = src.pivot;
+                rt.anchoredPosition = src.anchoredPosition;
+                rt.sizeDelta = new Vector2(Mathf.Max(src.sizeDelta.x, 210f), 84f);
+                spriteLabel.enabled = false;
+            }
+            else
+            {
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = Vector2.one;
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+            }
+
+            var tmp = go.AddComponent<TextMeshProUGUI>();
+            if (styleSource != null)
+            {
+                tmp.font = styleSource.font;
+                tmp.fontSharedMaterial = styleSource.fontSharedMaterial;
+            }
+            else if (TMP_Settings.defaultFontAsset != null)
+            {
+                tmp.font = TMP_Settings.defaultFontAsset;
+            }
+            return tmp;
+        }
+
+        public static void ApplyHelpButtonStyle(Button btn)
+        {
+            if (btn == null) return;
+            TMP_Text tmp = btn.GetComponentInChildren<TMP_Text>(true);
+            if (tmp == null) return;
+
+            tmp.text = "?";
+            tmp.color = Color.white;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.fontSize = 54f;
+
+            Material mat = tmp.fontMaterial;
+            if (mat != null)
+            {
+                mat.EnableKeyword("OUTLINE_ON");
+                mat.SetColor(ShaderUtilities.ID_FaceColor, Color.white);
+                mat.SetColor(ShaderUtilities.ID_OutlineColor, new Color(0.76f, 0.06f, 0.08f, 1f));
+                mat.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.34f);
+                mat.SetFloat(ShaderUtilities.ID_FaceDilate, 0.14f);
+            }
+            tmp.UpdateMeshPadding();
+        }
+
+        private static void OpenInfo()
+        {
+            WorldMessenger.Publisher.Scope<UIScope>().Publish(
+                new ShowScreenMessage(InfoScreen.ResourceKey, null, playAnimation: false, loadAsync: false),
+                logger: WorldMessenger.QuietLogger);
+        }
+
         private static void OpenLoadout(LoadoutScreen.Tab tab, int targetSlot)
         {
             WorldMessenger.Publisher.Scope<UIScope>().Publish(
@@ -272,10 +495,18 @@ namespace AOG.Duel
             LoadBattleMap(GetRandomBattleMap(pveSceneNames));
         }
 
-        private void StartPvpMatch()
+        // Nút PVP mở popup ngay trên Menu: LOCAL (1 máy) hoặc ONLINE (2 máy).
+        private static void OpenOnlineLobby()
+        {
+            WorldMessenger.Publisher.Scope<UIScope>()
+                .Publish(new ShowModalMessage(PvpModal.ResourceKey, null, false, backdropAlpha: 0f), logger: WorldMessenger.QuietLogger);
+        }
+
+        /// <summary>PVP 2 người cùng một máy (chế độ cũ).</summary>
+        public static void StartLocalPvpMatch()
         {
             GameModeManager.CurrentMode = GameMode.PVP;
-            LoadBattleMap(GetRandomBattleMap(pvpSceneNames));
+            LoadBattleMap(GetRandomBattleMap(new[] { "Map1", "Map2" }));
         }
 
         private void StartTutorialMatch()

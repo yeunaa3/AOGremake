@@ -448,8 +448,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b7a10001000200030004000500060091, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::AOG.Core.FirebaseService.FirebasePracticeLab
-  showDebugPanel: 1
-  panelExpanded: 1
+  showDebugPanel: 0
+  panelExpanded: 0
   playerName: Archer_01
   equippedBow: Frostbite
   wins: 1

@@ -6,7 +6,8 @@ namespace AOG.Duel
     {
         PVE = 0,
         PVP = 1,
-        Tutorial = 2
+        Tutorial = 2,
+        Online = 3 // PVP 2 máy qua mạng (Photon)
     }
 
     public enum P2LoadoutMode
@@ -43,5 +44,6 @@ namespace AOG.Duel
 
         public static bool IsPVP => CurrentMode == GameMode.PVP;
         public static bool IsTutorial => CurrentMode == GameMode.Tutorial;
+        public static bool IsOnline => CurrentMode == GameMode.Online;
     }
 }
